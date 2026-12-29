@@ -1,0 +1,272 @@
+export type CanonStatus = 'CONFIRMED_CANON' | 'OPTIONAL_PROPOSAL';
+
+export type TruthStatus = 'IMPLEMENTED' | 'TESTED' | 'PLANNED' | 'PASSIVE_ACTIVE' | 'STORY_CONDITION';
+
+export type PowerFamily =
+  | 'Offense'
+  | 'Physical'
+  | 'Cape'
+  | 'Stealth & Perception'
+  | 'Movement & Space'
+  | 'Matter & Environment'
+  | 'Defense & Counters'
+  | 'Mind & Spirit'
+  | 'Time & Reality'
+  | 'Support';
+
+export type ActivePowerId =
+  | 'energy_projection'
+  | 'cape_manipulation'
+  | 'shadow_teleport'
+  | 'chain_manipulation'
+  | 'flight'
+  | 'pyrokinesis'
+  | 'arctic_breath'
+  | 'energy_absorption'
+  | 'time_manipulation'
+  | 'black_hole'
+  | 'electricity'
+  | 'telekinesis'
+  | 'cloning';
+
+export interface PowerDefinition {
+  number: number; // 1–70
+  id: string;
+  activeId?: ActivePowerId;
+  name: string;
+  family: PowerFamily;
+  canonStatus: CanonStatus;
+  truthStatus: TruthStatus;
+  description: string;
+  gameplayRole: string;
+  aetheriumCost: number;
+  cooldown: number; // seconds
+  color: string;
+  shortLabel?: string;
+  unlockStage: number; // 0 = start, 1 = sector 2, 2 = sector 3 / sandbox
+}
+
+export type Expression = 'neutral' | 'smirk' | 'fierce' | 'hurt';
+
+export type SpeakerId = 'exe' | 'kira' | 'pike' | 'vex' | 'system' | 'corvus' | 'civilian' | 'gus' | 'null';
+
+export interface DialogueLine {
+  speaker: SpeakerId;
+  name: string;
+  expression?: Expression;
+  text: string;
+}
+
+export interface DialogueSequence {
+  id: string;
+  lines: DialogueLine[];
+}
+
+export interface PlatformDef {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: 'solid' | 'oneway' | 'cracked' | 'astral' | 'rift_flicker' | 'hazard_plasma' | 'ice_bridge';
+  /** For cracked walls broken by heavy melee / charged blast / fire */
+  hp?: number;
+  /** For frozen plasma surfaces */
+  frozenTimer?: number;
+  /** For dimensional anchor stabilization */
+  anchoredTimer?: number;
+}
+
+export interface InteractiveDef {
+  id: string;
+  kind: 'aether_crystal' | 'anchor_ring' | 'sigil_switch' | 'checkpoint' | 'exit_portal' | 'health_orb' | 'lore_fragment';
+  x: number;
+  y: number;
+  targetId?: string;
+  value?: number;
+  activated?: boolean;
+  label?: string;
+  loreText?: string;
+}
+
+export type EnemyKind = 'skirmisher' | 'sentinel' | 'warden' | 'wisp' | 'vex_boss';
+
+export interface EnemySpawn {
+  id: string;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  patrolMinX?: number;
+  patrolMaxX?: number;
+}
+
+export interface LevelDef {
+  id: string;
+  index: number;
+  title: string;
+  subtitle: string;
+  theme: 'skyway' | 'relay' | 'spire' | 'simulator';
+  width: number;
+  height: number;
+  spawnX: number;
+  spawnY: number;
+  objective: string;
+  introDialogueId?: string;
+  victoryDialogueId?: string;
+  isSandbox?: boolean;
+  platforms: PlatformDef[];
+  interactives: InteractiveDef[];
+  enemies: EnemySpawn[];
+}
+
+export interface GameSettings {
+  musicVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  muted: boolean;
+  touchControlsMode: 'auto' | 'always' | 'hidden';
+  touchScale: number; // 0.8..1.25
+  touchOpacity: number; // 0.4..1
+  leftHanded: boolean;
+  reducedShake: boolean;
+  reducedFlash: boolean;
+  difficulty: 'story' | 'standard' | 'antihero';
+  quality: 'low' | 'medium' | 'high';
+  cameraSensitivity: number; // 0.5..2
+  cameraAssist: boolean; // keeps bosses and nearby threats in view
+}
+
+export interface SaveData {
+  version: number;
+  lastSavedAt: string;
+  currentLevelIndex: number;
+  unlockedLevelIndex: number;
+  aetherium: number;
+  unlockedPowers: ActivePowerId[];
+  equippedSlots: [ActivePowerId, ActivePowerId, ActivePowerId, ActivePowerId];
+  collectedLore: string[];
+  bossDefeated: boolean;
+  bestScore: number;
+  campaign: CampaignState;
+  shards: number;
+  upgrades: Record<string, number>;
+}
+
+export interface CampaignState {
+  stage: number;
+  kills: number;
+  sigils: string[];
+  crystals: string[];
+  plasmaFrozen: string[];
+  lore: string[];
+  civilians: string[];
+  pylons: string[];
+  checkpoints: string[];
+  rivalDefeated: boolean;
+  bossDefeated: boolean;
+  breachesCleared: number;
+  ringBest: number | null;
+  pos: [number, number, number] | null;
+}
+
+export type MarkerKind =
+  | 'objective'
+  | 'crystal'
+  | 'lore'
+  | 'sigil'
+  | 'npc'
+  | 'breach'
+  | 'civilian'
+  | 'checkpoint'
+  | 'ring'
+  | 'boss'
+  | 'enemy';
+
+export interface MapMarker {
+  x: number;
+  z: number;
+  kind: MarkerKind;
+  id?: string;
+  label?: string;
+  active?: boolean;
+}
+
+export interface QuestEntry {
+  title: string;
+  detail: string;
+  done: boolean;
+  main?: boolean;
+}
+
+export interface WorldHud {
+  px: number;
+  py: number;
+  pz: number;
+  camYaw: number;
+  facing: number;
+  markers: MapMarker[];
+  district: string;
+  interact: string | null;
+  chapter: string;
+  objectiveDistance: number | null;
+  shards: number;
+  unlocked: ActivePowerId[];
+  quests: QuestEntry[];
+  ringRun: { time: number; ring: number; total: number } | null;
+  timeOfDay: string;
+  hint: 'move' | 'strike' | 'blast' | 'dodge' | 'guard' | 'wall' | null;
+}
+
+export interface HudSnapshot {
+  hp: number;
+  maxHp: number;
+  aetherium: number;
+  maxAetherium: number;
+  heavenMode: boolean;
+  expression: Expression;
+  isFlying: boolean;
+  soulScanActive: boolean;
+  timeSlowActive: boolean;
+  absorbing: boolean;
+  capeShieldActive: boolean;
+  chargeRatio: number; // 0..1
+  comboCount: number;
+  synergyBanner: { title: string; color: string } | null;
+  equippedSlots: [ActivePowerId, ActivePowerId, ActivePowerId, ActivePowerId];
+  cooldowns: Record<ActivePowerId, number>;
+  objective: string;
+  levelTitle: string;
+  levelSubtitle: string;
+  enemiesRemaining: number;
+  boss: {
+    name: string;
+    title: string;
+    hp: number;
+    maxHp: number;
+    phase: number;
+    staggered: boolean;
+    /** 1 = steady, 0 = about to stagger */
+    poise: number;
+  } | null;
+  statusToast: string | null;
+  fps: number;
+  score: number;
+  isSandbox: boolean;
+  world?: WorldHud;
+}
+
+export interface InputState {
+  moveX: number; // -1..1
+  moveY: number; // -1..1
+  jumpHeld: boolean;
+  jumpPressed: boolean;
+  meleePressed: boolean;
+  blastHeld: boolean;
+  blastReleased: boolean;
+  capeHeld: boolean;
+  capeLashPressed: boolean;
+  scanPressed: boolean;
+  anchorPressed: boolean;
+  interactPressed: boolean;
+  dodgePressed: boolean;
+  slotPressed: [boolean, boolean, boolean, boolean];
+}
