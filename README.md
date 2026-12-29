@@ -1,6 +1,6 @@
 # EXE: Veilbreaker *(working subtitle)*
 
-A 3D open-world superhero action-adventure starring EXE, built for the 10.5-inch iPad Pro as an installable web app.
+A 3D open-world superhero action-adventure starring EXE, built for the iPad Pro as an installable web app.
 
 - Deadline: May 14, 2027
 - Built with React, Vite, Tailwind, TypeScript and Three.js. All models, textures, music and sound effects are generated in code.
