@@ -232,6 +232,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </label>
           </div>
 
+          <div className="rounded-2xl border border-sky-500/30 bg-sky-950/30 p-4 space-y-1.5">
+            <span className="block font-extrabold text-sky-300 uppercase tracking-wider">Device Lab · v0.0.2</span>
+            <p className="text-slate-200 font-semibold leading-relaxed">
+              <strong className="text-white">EXE Veilbreaker v0.0.2</strong> — A superhero open-world action game. Laid out for the <strong className="text-white">M1 12.9&quot; iPad Pro</strong> (Wi-Fi, 512 GB, Space Gray) in landscape. Add to Home Screen in Safari.
+            </p>
+            <p className="text-slate-400 leading-relaxed">
+              Next devices to test, in order: iPad Air 11&quot; (M2) for the smaller tablet HUD, iPhone 15/16 Pro for phone layout, then a Mac with Safari for keyboard/mouse polish. Needs iOS / iPadOS 16.4 or newer; older iPads should use Graphics Quality: Low.
+            </p>
+          </div>
+
           {/* Save Management */}
           <div className="flex items-center justify-between pt-2 border-t border-slate-800">
             <button

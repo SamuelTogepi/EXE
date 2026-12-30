@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { Expression, GameSettings, SpeakerId } from '../types/game';
-import { CharacterKind, makeCharacter } from './Characters';
+import { Character, CharacterKind, makeCharacter } from './Characters';
+import { AtmosphereFX } from './AtmosphereFX';
 import { addBuildings, BuildingXf } from './CityVisuals';
 import { ExeRig, idleAnim, NULL_LOOK } from './ExeModel';
 import { SkySystem } from './Sky';
-import { box, cyl, PartBuilder, toonMat } from './ToonKit';
+import { box, cyl, PartBuilder, toonMat, tuneRenderer } from './ToonKit';
 
 /** Live title backdrop: EXE on a rooftop above Halcyon at sunset, cape in the wind. */
 export class TitleScene {
@@ -22,23 +23,43 @@ export class TitleScene {
   private time = 0;
   private city: ReturnType<typeof addBuildings>;
   private pos = new THREE.Vector3(0, 0, 0);
+  private lan: Character;
+  private atmosphere: AtmosphereFX;
+  private lookX = 0;
+  private lookY = 0;
+  private targetLookX = 0;
+  private targetLookY = 0;
 
   constructor(private host: HTMLElement, quality: GameSettings['quality']) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', powerPreference: 'high-performance' });
+    this.renderer = tuneRenderer(new THREE.WebGLRenderer({ antialias: quality !== 'low', powerPreference: 'high-performance' }));
     this.renderer.setPixelRatio(quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = quality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
     this.scene.fog = this.fog;
     this.sky = new SkySystem(this.scene, quality);
     this.sun.castShadow = true;
     this.sun.position.set(-7, 11, 9);
-    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
     const sc = this.sun.shadow.camera;
-    sc.left = sc.bottom = -4; sc.right = sc.top = 4; sc.far = 40;
-    this.sun.shadow.bias = -0.002;
-    this.scene.add(this.sun, this.sun.target, this.hemi, new THREE.AmbientLight(0xc8ccff, 0.6), this.rig.group, this.rig.cape.object);
+    sc.left = sc.bottom = -4.5; sc.right = sc.top = 4.5; sc.far = 40;
+    this.sun.shadow.bias = -0.0012;
+    const rim = new THREE.DirectionalLight(0x6ac8ff, 0.85);
+    rim.position.set(8, 6, -8);
+    this.scene.add(this.sun, this.sun.target, rim, this.hemi, new THREE.AmbientLight(0xc2ccff, 0.5), this.rig.group, this.rig.cape.object);
+    this.atmosphere = new AtmosphereFX(this.scene, quality);
+    const lan = makeCharacter('lan');
+    lan.group.position.set(1.22, 0, 0.52);
+    lan.group.rotation.y = -0.46;
+    lan.group.scale.setScalar(0.94);
+    lan.animate({ time: 1, dt: 1, move: 0, tell: 0, strike: 0 });
+    this.scene.add(lan.group);
+    this.lan = lan;
+    window.addEventListener('pointermove', this.onPointerMove, { passive: true });
 
     // Skyline
     const xf: BuildingXf[] = [];
@@ -62,10 +83,10 @@ export class TitleScene {
 
     // The ledge EXE stands on
     const ledge = new PartBuilder()
-      .add(box(9, 0.6, 7), 0x8fa0d0, { p: [0.6, -0.3, -1.2] })
-      .add(box(9.4, 0.35, 0.5), 0xdfe6f5, { p: [0.6, -0.12, 2.35] })
-      .add(box(9.2, 14, 6.8), 0x6b7bb0, { p: [0.6, -7.6, -1.2] })
-      .add(box(9.25, 0.18, 6.9), 0x4fe3ff, { p: [0.6, -1.2, -1.2], glow: true })
+      .add(box(11, 0.6, 9.6), 0x8fa0d0, { p: [0.6, -0.3, 0.1] })
+      .add(box(11.4, 0.35, 0.5), 0xdfe6f5, { p: [0.6, -0.12, 4.95] })
+      .add(box(11.2, 14, 9.4), 0x6b7bb0, { p: [0.6, -7.6, 0.1] })
+      .add(box(11.25, 0.18, 9.5), 0x4fe3ff, { p: [0.6, -1.2, 0.1], glow: true })
       .add(cyl(0.09, 0.13, 5.5, 6), 0x5d6c98, { p: [3.9, 2.7, -3.4] })
       .add(box(1.3, 0.09, 0.09), 0x5d6c98, { p: [3.9, 4.3, -3.4] })
       .build(toonMat(), 0.03);
@@ -86,20 +107,37 @@ export class TitleScene {
     this.camera.updateProjectionMatrix();
   };
 
+  private onPointerMove = (e: PointerEvent) => {
+    this.targetLookX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 0.55;
+    this.targetLookY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 0.28;
+  };
+
   private animate(dt: number) {
     this.time += dt;
     const t = this.time;
     const beat = Math.floor(t / 6) % 3;
+    this.lookX += (this.targetLookX - this.lookX) * Math.min(1, dt * 3);
+    this.lookY += (this.targetLookY - this.lookY) * Math.min(1, dt * 3);
     this.rig.update(idleAnim({
-      dt, time: t, pos: this.pos, yaw: -0.38, floorY: 0, expression: beat === 1 ? 'smirk' : 'fierce',
-      wind: new THREE.Vector3(9 + Math.sin(t * 0.9) * 3.5, 1.4 + Math.sin(t * 1.7) * 1.2, -2.2),
+      dt, time: t, pos: this.pos, yaw: -0.34, floorY: 0, expression: beat === 1 ? 'smirk' : 'fierce',
+      wind: new THREE.Vector3(10 + Math.sin(t * 0.85) * 3.8, 1.5 + Math.sin(t * 1.6) * 1.3, -2.5),
     }));
-    this.sky.update(62 + t * 0.4, this.camera.position, this.sun, this.hemi, this.fog, this.lamp);
-    this.sun.intensity = Math.max(2.1, this.sun.intensity);
-    this.city.uNight.value = Math.max(0.3, this.sky.night);
+    this.lan.animate({ time: t, dt, move: 0, tell: 0, strike: 0, talking: beat === 2 });
+    this.sky.update(62 + t * 0.35, this.camera.position, this.sun, this.hemi, this.fog, this.lamp);
+    this.sun.intensity = Math.max(2.2, this.sun.intensity);
+    this.city.uNight.value = Math.max(0.32, this.sky.night);
+    this.city.uSky.value.copy(this.fog.color);
+    this.atmosphere.update(dt, t, this.pos, this.sky.night, false);
     const wide = this.camera.aspect > 1;
-    this.camera.position.set((wide ? -1.05 : 0) + Math.sin(t * 0.18) * 0.22, 0.95 + Math.sin(t * 0.23) * 0.05, wide ? 5.4 : 7.2);
-    this.camera.lookAt(wide ? -1.0 : 0, 1.16, 0);
+    // Squarer screens (iPad is 4:3) need the camera further back so both figures stay clear of the menu and edge
+    const squarish = this.camera.aspect < 1.55;
+    const aimX = wide ? (squarish ? -0.55 : -0.78) : 0.45;
+    this.camera.position.set(
+      aimX - (wide ? 0.17 : 0) + Math.sin(t * 0.17) * 0.18 + this.lookX * 0.6,
+      0.98 + Math.sin(t * 0.22) * 0.05 - this.lookY * 0.5,
+      wide ? (squarish ? 6.3 : 5.15) : 8.2
+    );
+    this.camera.lookAt(aimX, 1.15 - this.lookY * 0.25, 0);
   }
 
   private loop = () => {
@@ -114,6 +152,7 @@ export class TitleScene {
   dispose() {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
+    window.removeEventListener('pointermove', this.onPointerMove);
     this.scene.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -130,24 +169,29 @@ const FRAMES: Partial<Record<SpeakerId, { kind: CharacterKind; y: number; d: num
   vex: { kind: 'vex_boss', y: 3.15, d: 2.7, bg: ['#2a0f5c', '#d45be8'] },
   gus: { kind: 'gus', y: 0.72, d: 1.75, bg: ['#28465c', '#8fc4dc'] },
   civilian: { kind: 'citizen', y: 1.76, d: 1.6, bg: ['#7a3a16', '#ffa860'] },
+  lan: { kind: 'lan', y: 1.68, d: 1.62, bg: ['#7c2d12', '#ff7a2e'] },
 };
 
 /** Renders every portrait once, then frees the GPU context (iPadOS limits how many can be alive). */
 export function renderPortraits(): Map<string, string> {
   if (cache.size) return cache;
   let r: THREE.WebGLRenderer;
-  try { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { return cache; }
-  const S = 220;
+  try { r = tuneRenderer(new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })); } catch { return cache; }
+  const S = 320;
   r.setSize(S, S, false);
+  r.toneMapping = THREE.NeutralToneMapping;
+  r.toneMappingExposure = 1.06;
   const out = document.createElement('canvas');
   out.width = out.height = S;
   const g = out.getContext('2d')!;
   const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
   const shoot = (key: string, objs: THREE.Object3D[], y: number, d: number, yaw: number, bg: [string, string]) => {
     const scene = new THREE.Scene();
-    const sun = new THREE.DirectionalLight(0xffffff, 2.6);
-    sun.position.set(-2, 3, 4);
-    scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x9a90c8, 1.5), new THREE.AmbientLight(0xffffff, 0.6), ...objs);
+    const sun = new THREE.DirectionalLight(0xfff4e0, 2.7);
+    sun.position.set(-2.2, 3.2, 4.2);
+    const rim = new THREE.DirectionalLight(0x88d4ff, 1.0);
+    rim.position.set(2.5, 2.0, -3.5);
+    scene.add(sun, rim, new THREE.HemisphereLight(0xffffff, 0x8b84c0, 1.5), new THREE.AmbientLight(0xffffff, 0.52), ...objs);
     cam.position.set(Math.sin(yaw) * d, y - 0.08, Math.cos(yaw) * d);
     cam.lookAt(0, y, 0);
     r.setClearColor(0x000000, 0);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Expression } from '../types/game';
 import { CapeCloth, CapeMode, CapeSphere } from './CapeCloth';
-import { ball, cone, crownPatch, cyl, lathe, loft, loopTube, PartBuilder, pill, rbox, rimShell, toonGradient, toonMat } from './ToonKit';
+import { applyRimLight, ball, cone, crownPatch, cyl, heroArmorMat, lathe, loft, loopTube, PartBuilder, pill, rbox, rimShell, ring, toonGradient } from './ToonKit';
 
 /** Palette read from the caped reference art. CAPE_BLUE is shared by gloves, boots and cape (locked canon). */
 export const CAPE_BLUE = 0x0f83ea;
@@ -45,40 +45,59 @@ export const NULL_LOOK: ExeLook = {
   cape: ['#4a1f86', '#2f1160', '#6f35b8', '#0c0420'], lining: ['#c2207e', '#8a1258', '#ff5fb8', '#22041a'],
 };
 function drawFace(key: FaceKey, look: ExeLook): THREE.CanvasTexture {
+  const S = 1024;
   const c = document.createElement('canvas');
-  c.width = c.height = 512;
+  c.width = c.height = S;
   const g = c.getContext('2d')!;
-  g.fillStyle = look.skin;
-  g.fillRect(0, 0, 512, 512);
-  // Cast shadow under the helmet brow
+  const k = 2; // 1024px supersampled crisp anime linework
+  // Warm peach skin with subtle lower-jaw gradient depth
+  const skinGrad = g.createRadialGradient(S * 0.5, S * 0.65, 60, S * 0.5, S * 0.62, S * 0.52);
+  skinGrad.addColorStop(0, look.skin);
+  skinGrad.addColorStop(0.85, look.skin);
+  skinGrad.addColorStop(1, look.skinShade);
+  g.fillStyle = skinGrad;
+  g.fillRect(0, 0, S, S);
+  // Subtle healthy anime cheekbone warmth
+  for (const sx of [-1, 1]) {
+    const cg = g.createRadialGradient(512 + sx * 210, 740, 8, 512 + sx * 210, 740, 95);
+    cg.addColorStop(0, 'rgba(235, 118, 92, 0.22)');
+    cg.addColorStop(1, 'rgba(235, 118, 92, 0)');
+    g.fillStyle = cg;
+    g.fillRect(0, 560, S, 320);
+  }
+  // Sharp anime cast shadow under the V-shaped helmet visor brow
   g.fillStyle = look.skinShade;
   g.beginPath();
-  g.moveTo(0, 0); g.lineTo(512, 0); g.lineTo(512, 268); g.lineTo(300, 276); g.lineTo(256, 326); g.lineTo(212, 276); g.lineTo(0, 268);
+  g.moveTo(0, 0); g.lineTo(S, 0); g.lineTo(S, 266 * k);
+  g.lineTo(304 * k, 276 * k); g.lineTo(256 * k, 328 * k); g.lineTo(208 * k, 276 * k);
+  g.lineTo(0, 266 * k);
+  g.closePath();
   g.fill();
-  const ink = '#1a1230';
+
+  const ink = '#15102b';
   const eye = (cx: number, dir: 1 | -1) => {
     g.save();
-    g.translate(cx, 326);
-    g.scale(dir * 1.08, 1.08);
+    g.translate(cx * k, 326 * k);
+    g.scale(dir * 1.12 * k, 1.12 * k);
     if (key === 'blink' || key === 'hurt') {
       g.strokeStyle = ink;
-      g.lineWidth = 11;
+      g.lineWidth = 11.5;
       g.lineCap = 'round';
       g.beginPath();
-      if (key === 'hurt') { g.moveTo(-34, -16); g.lineTo(26, 6); g.lineTo(-30, 30); }
-      else { g.moveTo(-40, 8); g.quadraticCurveTo(0, 30, 42, 2); }
+      if (key === 'hurt') { g.moveTo(-36, -16); g.lineTo(26, 6); g.lineTo(-30, 30); }
+      else { g.moveTo(-42, 8); g.quadraticCurveTo(0, 32, 44, 2); }
       g.stroke();
       g.restore();
       return;
     }
-    const narrow = key === 'fierce' ? 14 : key === 'smirk' ? 7 : 0;
+    const narrow = key === 'fierce' ? 12 : key === 'smirk' ? 6 : 0;
     const shape = () => {
       g.beginPath();
-      g.moveTo(-40, -26 + narrow);
-      g.quadraticCurveTo(4, -52 + narrow, 45, -58 + narrow);
-      g.quadraticCurveTo(54, 4, 34, 46);
-      g.quadraticCurveTo(0, 62, -26, 44);
-      g.quadraticCurveTo(-44, 16, -40, -26 + narrow);
+      g.moveTo(-42, -26 + narrow);
+      g.quadraticCurveTo(2, -56 + narrow, 46, -60 + narrow);
+      g.quadraticCurveTo(56, 4, 34, 48);
+      g.quadraticCurveTo(0, 65, -28, 44);
+      g.quadraticCurveTo(-46, 16, -42, -26 + narrow);
       g.closePath();
     };
     shape();
@@ -87,63 +106,97 @@ function drawFace(key: FaceKey, look: ExeLook): THREE.CanvasTexture {
     g.save();
     shape();
     g.clip();
+    // Subtle sclera top eyelid shadow
+    const sclGrad = g.createLinearGradient(0, -60, 0, 10);
+    sclGrad.addColorStop(0, 'rgba(130, 152, 200, 0.45)');
+    sclGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    g.fillStyle = sclGrad;
+    g.fillRect(-60, -70, 120, 80);
+
+    // Rich emerald anime iris matching uploaded art
     const iris = g.createLinearGradient(0, -48, 0, 50);
     iris.addColorStop(0, look.iris[0]);
-    iris.addColorStop(0.5, look.iris[1]);
-    iris.addColorStop(1, look.iris[2]);
+    iris.addColorStop(0.45, look.iris[1]);
+    iris.addColorStop(0.85, look.iris[2]);
+    iris.addColorStop(1, '#c8ffdc');
     g.fillStyle = iris;
-    g.beginPath(); g.ellipse(-2, 0, 29, 48, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#063a1c'; g.lineWidth = 5; g.stroke();
-    g.fillStyle = '#04250f';
-    g.beginPath(); g.ellipse(-2, 0, 13, 25, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(20,20,60,0.35)';
-    g.fillRect(-60, -70, 120, 34 + narrow);
+    g.beginPath(); g.ellipse(-2, 0, 30, 49, 0, 0, Math.PI * 2); g.fill();
+
+    // Inner glowing crescent at bottom of iris
+    g.fillStyle = 'rgba(205, 255, 215, 0.65)';
+    g.beginPath(); g.ellipse(-2, 26, 20, 14, 0, 0, Math.PI * 2); g.fill();
+
+    g.strokeStyle = '#043218'; g.lineWidth = 4.5;
+    g.beginPath(); g.ellipse(-2, 0, 30, 49, 0, 0, Math.PI * 2); g.stroke();
+
+    // Deep glossy pupil
+    g.fillStyle = '#031d0c';
+    g.beginPath(); g.ellipse(-2, -1, 13.5, 26, 0, 0, Math.PI * 2); g.fill();
+
+    // Crisp upper iris shadow band under brow
+    g.fillStyle = 'rgba(12, 22, 52, 0.36)';
+    g.fillRect(-60, -70, 120, 32 + narrow);
+
+    // Crisp anime double catchlights
     g.fillStyle = '#ffffff';
-    g.beginPath(); g.ellipse(9 * dir, -20, 10, 13, 0, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.ellipse(-12 * dir, 24, 5, 6, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(10 * dir, -20, 10.5, 13.5, -0.2 * dir, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(-13 * dir, 22, 5.5, 6.5, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(14 * dir, 8, 3.2, 0, Math.PI * 2); g.fill();
     g.restore();
+
+    // Bold upper anime lash curve
     g.strokeStyle = ink;
     g.lineCap = 'round';
-    g.lineWidth = 13;
-    g.beginPath(); g.moveTo(-42, -24 + narrow); g.quadraticCurveTo(4, -52 + narrow, 48, -58 + narrow); g.stroke();
-    g.lineWidth = 6;
-    g.beginPath(); g.moveTo(47, -52 + narrow); g.quadraticCurveTo(55, 4, 35, 46); g.stroke();
-    g.lineWidth = 4;
-    g.beginPath(); g.moveTo(-22, 48); g.quadraticCurveTo(4, 60, 32, 48); g.stroke();
+    g.lineWidth = 13.5;
+    g.beginPath(); g.moveTo(-44, -22 + narrow); g.quadraticCurveTo(2, -55 + narrow, 49, -60 + narrow); g.stroke();
+    g.lineWidth = 6.5;
+    g.beginPath(); g.moveTo(47, -53 + narrow); g.quadraticCurveTo(56, 4, 35, 48); g.stroke();
+    g.lineWidth = 4.2;
+    g.beginPath(); g.moveTo(-24, 48); g.quadraticCurveTo(4, 62, 34, 48); g.stroke();
     g.restore();
   };
   eye(256 + 88, 1);
   eye(256 - 88, -1);
-  // Nose
-  g.strokeStyle = '#8a4526';
-  g.lineWidth = 5;
+
+  // Subtle nose shadow tick
+  g.fillStyle = look.skinShade;
+  g.beginPath(); g.moveTo(256 * k, 358 * k); g.lineTo(246 * k, 384 * k); g.lineTo(260 * k, 382 * k); g.closePath(); g.fill();
+  g.strokeStyle = '#7e3a20';
+  g.lineWidth = 4.5 * k;
   g.lineCap = 'round';
-  g.beginPath(); g.moveTo(258, 368); g.lineTo(250, 380); g.lineTo(259, 383); g.stroke();
-  // Mouth
-  g.strokeStyle = '#5a1f16';
+  g.beginPath(); g.moveTo(258 * k, 370 * k); g.lineTo(249 * k, 382 * k); g.lineTo(260 * k, 384 * k); g.stroke();
+
+  // Expressive anime mouth
+  g.strokeStyle = '#4e1912';
   if (key === 'fierce') {
     g.fillStyle = '#ffffff';
-    g.lineWidth = 6;
+    g.lineWidth = 6 * k;
     g.beginPath();
-    g.moveTo(210, 414); g.quadraticCurveTo(262, 404, 316, 396); g.quadraticCurveTo(322, 424, 300, 432); g.quadraticCurveTo(250, 442, 220, 436); g.closePath();
+    g.moveTo(206 * k, 415 * k); g.quadraticCurveTo(260 * k, 404 * k, 318 * k, 396 * k);
+    g.quadraticCurveTo(324 * k, 424 * k, 300 * k, 434 * k);
+    g.quadraticCurveTo(248 * k, 444 * k, 218 * k, 436 * k);
+    g.closePath();
     g.fill(); g.stroke();
-    g.lineWidth = 3;
-    g.beginPath(); g.moveTo(214, 425); g.lineTo(316, 413); g.stroke();
+    g.lineWidth = 2.8 * k;
+    g.beginPath(); g.moveTo(212 * k, 425 * k); g.lineTo(318 * k, 412 * k); g.stroke();
   } else if (key === 'smirk') {
-    g.lineWidth = 7;
-    g.beginPath(); g.moveTo(218, 418); g.quadraticCurveTo(268, 432, 312, 398); g.stroke();
-    g.beginPath(); g.moveTo(306, 390); g.lineTo(320, 402); g.stroke();
+    g.lineWidth = 6.5 * k;
+    g.beginPath(); g.moveTo(216 * k, 418 * k); g.quadraticCurveTo(270 * k, 434 * k, 314 * k, 398 * k); g.stroke();
+    g.lineWidth = 4.5 * k;
+    g.beginPath(); g.moveTo(308 * k, 390 * k); g.lineTo(322 * k, 403 * k); g.stroke();
   } else if (key === 'hurt') {
-    g.fillStyle = '#7a1f22';
-    g.lineWidth = 6;
-    g.beginPath(); g.ellipse(258, 420, 30, 21, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = '#6f181c';
+    g.lineWidth = 6 * k;
+    g.beginPath(); g.ellipse(258 * k, 420 * k, 32 * k, 21 * k, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = '#ff9292';
+    g.beginPath(); g.ellipse(258 * k, 431 * k, 18 * k, 8 * k, 0, 0, Math.PI * 2); g.fill();
   } else {
-    g.lineWidth = 6;
-    g.beginPath(); g.moveTo(222, 416); g.quadraticCurveTo(258, 424, 296, 412); g.stroke();
+    g.lineWidth = 6 * k;
+    g.beginPath(); g.moveTo(222 * k, 418 * k); g.quadraticCurveTo(258 * k, 426 * k, 296 * k, 412 * k); g.stroke();
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -215,7 +268,7 @@ export class ExeRig {
   private faceMat: THREE.MeshToonMaterial;
   private faces: Record<FaceKey, THREE.CanvasTexture>;
   private face: FaceKey = 'neutral';
-  public readonly bodyMat = toonMat();
+  public readonly bodyMat = heroArmorMat(0x88dcff, 0.52);
   private charge: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private aura: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private stride = 0;
@@ -229,7 +282,10 @@ export class ExeRig {
     this.cape = new CapeCloth(look.cape, look.lining);
     const F = (k: FaceKey) => drawFace(k, look);
     this.faces = { neutral: F('neutral'), smirk: F('smirk'), fierce: F('fierce'), hurt: F('hurt'), blink: F('blink') };
-    this.faceMat = new THREE.MeshToonMaterial({ map: this.faces.neutral, gradientMap: toonGradient() });
+    this.faceMat = applyRimLight(new THREE.MeshToonMaterial({ map: this.faces.neutral, gradientMap: toonGradient() }), look === NULL_LOOK ? 0xff7be0 : 0xffdfb8, 0.26, 3.0);
+    if (look === NULL_LOOK) {
+      applyRimLight(this.bodyMat, 0xff5fd0, 0.62, 2.3);
+    }
     this.group.add(this.hips);
     this.hips.position.y = 0.95;
     this.hips.add(this.torso);
@@ -273,7 +329,8 @@ export class ExeRig {
     disc(0.0, 0.067, 3.9, 1.5, 0xb8141f, 0.0405);
     disc(0.044, 0.069, 0.42, 0.62, 0x14060a, 0.042);
     disc(0.044, 0.069, 3.56, 0.62, 0x14060a, 0.042);
-    b.add(rbox(0.134, 0.007, 0.006, 0.002), 0x3a0610, { p: [0, 0.354, ez + 0.042], r: [-0.1, 0, 0.72], flat: true });
+    b.add(rbox(0.136, 0.011, 0.007, 0.002), 0x16040a, { p: [0, 0.354, ez + 0.042], r: [-0.1, 0, 0.72], flat: true });
+    b.add(rbox(0.068, 0.009, 0.006, 0.002), 0x16040a, { p: [0, 0.354, ez + 0.042], r: [-0.1, 0, -0.85], flat: true });
     b.add(cone(0.036, 0.11, 3), C.mintDeep, { p: [0, 0.2, 0.128], r: [Math.PI + 0.16, 0, 0], s: [1, 1, 0.3], flat: true });
     // Gold shoulder pads peeking out from under the cape
     b.pair(() => ball(0.1, 18, 12), C.gold, { p: [0.222, 0.455, 0.045], s: [1.12, 0.82, 1.02], r: [0, 0, -0.35] });
@@ -288,9 +345,12 @@ export class ExeRig {
       }
       b.add(loopTube(pts, r), col);
     };
-    strand(0.185, 0.155, 0.545, 0.05, 0.35, 0.05, C.armorBlue);
-    strand(0.155, 0.135, 0.6, 0.045, -0.45, 0.046, C.armorBlue);
-    strand(0.125, 0.115, 0.635, 0.02, 0.8, 0.036, C.armorDeep);
+    strand(0.205, 0.168, 0.515, 0.058, 0.15, 0.048, C.armorDeep);
+    strand(0.188, 0.156, 0.555, 0.052, 0.42, 0.052, C.armorBlue);
+    strand(0.158, 0.136, 0.606, 0.044, -0.45, 0.046, C.armorBlue);
+    strand(0.126, 0.114, 0.642, 0.022, 0.78, 0.038, C.armorDeep);
+    // Crisp glowing inner core rim behind the NetNavi emblem
+    b.add(ring(0.116, 0.009, Math.PI * 2, 28), 0xffe67a, { p: [0, 0.352, ez - 0.006], r: [-0.1, 0, 0], glow: true, flat: true });
     const g = b.build(this.bodyMat);
     this.torso.add(g);
   }

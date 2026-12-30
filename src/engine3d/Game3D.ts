@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { CHAPTERS, EXE_BARKS, LAST_STAGE, S, SHARD_REWARDS, unlockedForStage } from '../data/campaign';
+import { BOSS_TAUNTS, BREACH_NAMES, CHAPTERS, CITIZENS, EXE_BARKS, LAST_STAGE, RING_RUN_QUIPS, S, SHARD_REWARDS, unlockedForStage } from '../data/campaign';
 import { ACTIVE_POWER_MAP, ALL_ACTIVE_POWER_IDS, MAX_AETHERIUM } from '../data/powers';
-import { audioManager } from '../engine/AudioManager';
+import { sound as audioManager } from '../engine/Sound';
 import {
   ActivePowerId,
   CampaignState,
@@ -12,13 +12,22 @@ import {
   MapMarker,
   QuestEntry,
 } from '../types/game';
+import { AtmosphereFX } from './AtmosphereFX';
 import { Character, ExeDouble, makeCharacter } from './Characters';
 import { CityLife } from './CityVisuals';
+import { CombatDirector } from './CombatDirector';
+import { BLAST_RADIUS, COMMAND_RANGE, CommandLinks, Detonations, ELITE_ORDER, EliteKind, ELITES, makeEliteMark } from './Elites';
+import { energyTime, makeIceMaterial } from './EnergyMaterials';
 import { ExeRig } from './ExeModel';
-import { DamageTextPool, HpBar, makeReticle, makeSlash, makeWaypointBeacon, ProjectileAssets, softDot } from './FX3D';
+import { DamageTextPool, HpBar, makeReticle, makeSlash, makeWaypointBeacon, PillarFlashPool, ProjectileAssets, ShockwavePool, softDot, Trail } from './FX3D';
 import { Hazards } from './Hazards';
+import { LanAI } from './LanAI';
+import { leadOffset, NavGrid } from './NavGrid';
+import { cullSectors } from './Sectors';
 import { SkySystem } from './Sky';
+import { tuneRenderer } from './ToonKit';
 import { buildVeil, VeilIsland, VeilWorld } from './Veil';
+import { Weather } from './Weather';
 import { buildWorld, Collider, districtAt, ROADS, WORLD_HALF, WorldData, WorldObject } from './WorldBuilder';
 
 type Slots = [ActivePowerId, ActivePowerId, ActivePowerId, ActivePowerId];
@@ -87,6 +96,8 @@ interface Enemy {
   chain: number;
   lostT: number;
   lastHurt: number;
+  elite: EliteKind | null;
+  size: number;
 }
 
 interface Projectile {
@@ -176,11 +187,14 @@ export class Game3D {
   private hemi: THREE.HemisphereLight;
   private fog: THREE.Fog;
   private dmgText: DamageTextPool;
+  private shockwaves!: ShockwavePool;
+  private pillarFlashes!: PillarFlashPool;
+  private trail = new Trail(0x59d8ff);
   private projAssets = new ProjectileAssets();
   private waypoint: THREE.Group;
   private reticle: THREE.Mesh;
   private slash: THREE.Mesh;
-  private iceMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.5, roughness: 0.2, metalness: 0.4 });
+  private iceMat = makeIceMaterial();
 
   // Campaign
   private campaign: CampaignState;
@@ -277,6 +291,23 @@ export class Game3D {
   private ringRun: { idx: number; time: number } | null = null;
   private interactTarget: WorldObject | null = null;
   private enemySeq = 0;
+  private atmosphere: AtmosphereFX;
+  private weather: Weather;
+  private rainTold = false;
+  private director = new CombatDirector();
+  private nav: NavGrid;
+  private dodgeReadyAt = new Map<string, number>();
+  private fogNear = 0;
+  private cullT = 0;
+  private fogFar = 0;
+  private lanAI = new LanAI();
+  private lanFollow = true;
+  private lanLine = 'On your six, EXE.';
+  private lanAlert = false;
+  private lanSyncLine: THREE.Line | null = null;
+  private lanSyncT = 0;
+  private twinIntro = false;
+  private lanStoryTold = false;
 
   private time = 0;
   private raf = 0;
@@ -302,32 +333,38 @@ export class Game3D {
     this.cooldowns = ALL_ACTIVE_POWER_IDS.reduce((a, id) => { a[id] = 0; return a; }, {} as Record<ActivePowerId, number>);
     const quality = this.settings.quality;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', powerPreference: 'high-performance' });
+    this.renderer = tuneRenderer(new THREE.WebGLRenderer({ antialias: quality !== 'low', powerPreference: 'high-performance' }));
     this.applyPixelRatio();
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.renderer.shadowMap.enabled = quality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
     const el = this.renderer.domElement;
     el.style.touchAction = 'none';
     el.style.display = 'block';
     container.appendChild(el);
 
     this.scene = new THREE.Scene();
-    this.fog = new THREE.Fog(0xffd9a8, quality === 'low' ? 60 : 95, quality === 'low' ? 230 : 380);
+    this.fog = new THREE.Fog(0xffd9a8, quality === 'low' ? 62 : 105, quality === 'low' ? 245 : 420);
     this.scene.fog = this.fog;
     this.camera = new THREE.PerspectiveCamera(60, el.clientWidth / Math.max(1, el.clientHeight), 0.1, 1200);
 
-    this.hemi = new THREE.HemisphereLight(0xdfeaff, 0x7a7fb0, 1.4);
+    this.hemi = new THREE.HemisphereLight(0xe4f0ff, 0x6b70a8, 1.48);
     this.scene.add(this.hemi);
-    this.scene.add(new THREE.AmbientLight(0xaab8ff, 0.55));
-    this.sun = new THREE.DirectionalLight(0xffe0b3, 1.4);
+    this.scene.add(new THREE.AmbientLight(0x9cb0ff, 0.45));
+    // Cool opposite rim fill light for cinematic Rockstar character separation
+    const rimFill = new THREE.DirectionalLight(0x70beff, 0.58);
+    rimFill.position.set(-40, 28, -50);
+    this.scene.add(rimFill);
+    this.sun = new THREE.DirectionalLight(0xffe0b3, 1.6);
     this.sun.castShadow = quality !== 'low';
     const sm = quality === 'high' ? 2048 : 1024;
     this.sun.shadow.mapSize.set(sm, sm);
     const sc = this.sun.shadow.camera;
-    sc.left = -65; sc.right = 65; sc.top = 65; sc.bottom = -65; sc.near = 1; sc.far = 260;
-    this.sun.shadow.bias = -0.0008;
+    sc.left = -58; sc.right = 58; sc.top = 58; sc.bottom = -58; sc.near = 1; sc.far = 250;
+    this.sun.shadow.bias = -0.0006;
     this.scene.add(this.sun, this.sun.target);
 
     this.sky = new SkySystem(this.scene, quality);
@@ -339,6 +376,11 @@ export class Game3D {
     this.scene.add(this.rig.group, this.rig.cape.object);
     this.hazards = new Hazards(this.scene);
     this.life = new CityLife(this.cityRoot, ROADS, WORLD_HALF, this.world.colliders, quality);
+    this.atmosphere = new AtmosphereFX(this.scene, quality);
+    this.nav = new NavGrid(this.world.colliders, WORLD_HALF);
+    this.weather = new Weather(this.scene, quality);
+    this.fogNear = this.fog.near;
+    this.fogFar = this.fog.far;
 
     this.particlePos = new Float32Array(MAXP * 3);
     this.particleCol = new Float32Array(MAXP * 3);
@@ -350,6 +392,11 @@ export class Game3D {
     this.scene.add(pts);
 
     this.dmgText = new DamageTextPool(this.scene);
+    this.shockwaves = new ShockwavePool(this.scene);
+    this.pillarFlashes = new PillarFlashPool(this.scene);
+    this.scene.add(this.trail.mesh);
+    this.links = new CommandLinks(this.scene);
+    this.blasts = new Detonations(this.scene);
     this.waypoint = makeWaypointBeacon();
     this.scene.add(this.waypoint);
     this.reticle = makeReticle();
@@ -361,7 +408,8 @@ export class Game3D {
     this.checkpoint.copy(this.world.playerSpawn);
     this.restoreCampaign();
     this.hp = this.maxHp();
-    this.world.enemySpawns.forEach((s) => this.spawnEnemy(s.kind, s.x, s.z, false));
+    const elites = this.elitesAllowed();
+    this.world.enemySpawns.forEach((s, i) => this.spawnEnemy(s.kind, s.x, s.z, false, undefined, elites && i % 8 === 5 ? ELITE_ORDER[(i >> 3) % 3] : null));
 
     el.addEventListener('pointerdown', this.onPointerDown);
     el.addEventListener('pointermove', this.onPointerMove);
@@ -373,12 +421,14 @@ export class Game3D {
     audioManager.setMusic('explore');
     this.showToast(this.sandbox ? 'VEIL SIMULATOR — ALL POWERS UNLOCKED' : CHAPTERS[Math.min(this.campaign.stage, LAST_STAGE)].title.toUpperCase());
     this.emitHud();
+    this.renderer.compile(this.scene, this.camera);
     this.loop();
   }
 
   // ================= Public API =================
   public dispose() {
     this.disposed = true;
+    audioManager.setRain(0);
     cancelAnimationFrame(this.raf);
     const el = this.renderer.domElement;
     el.removeEventListener('pointerdown', this.onPointerDown);
@@ -446,6 +496,8 @@ export class Game3D {
     this.siege = null;
     this.pylonRun = null;
     this.lifted = null;
+    this.endDelivery();
+    this.blasts.clear();
     this.sigilGuards.clear();
     this.dropClones();
     if (this.inVeil) this.pos.set(this.veilLast.x, this.veilLast.y + 0.1, this.veilLast.z);
@@ -458,6 +510,7 @@ export class Game3D {
   }
   public saveNow() { this.saveProgress(); }
   public fastTravel(checkpointId: string) {
+    if (this.delivery) this.endDelivery('DELIVERY CANCELLED');
     const o = this.world.objects.find((w) => w.id === checkpointId && w.kind === 'checkpoint');
     if (!o || !o.activated) return;
     if (this.vexSpawned || this.rivalSpawned || this.inVeil || this.siege || this.pylonRun) { this.showToast('CAN’T FAST TRAVEL RIGHT NOW'); return; }
@@ -623,6 +676,7 @@ export class Game3D {
   }
 
   private objectiveText(): string {
+    if (this.delivery) return `Deliver bowl ${this.delivery.i + 1} of ${this.delivery.stops.length} to the marked rooftop while it’s hot`;
     if (this.sandbox) return 'Free play. Corvus waits on the Skyway, Vex at the Spire, and NULL through the gate in the Plaza.';
     const c = this.campaign;
     switch (c.stage) {
@@ -642,6 +696,7 @@ export class Game3D {
   }
 
   private objectivePos(): THREE.Vector3 | null {
+    if (this.delivery) return this.delivery.stops[this.delivery.i];
     if (this.sandbox) return null;
     const c = this.campaign;
     const nearest = (kind: WorldObject['kind'], filter: (o: WorldObject) => boolean) => {
@@ -804,11 +859,13 @@ export class Game3D {
   }
 
   // ================= Spawning =================
-  private spawnEnemy(kind: EnemyKind, x: number, z: number, temporary: boolean, y?: number): Enemy {
+  private spawnEnemy(kind: EnemyKind, x: number, z: number, temporary: boolean, y?: number, elite: EliteKind | null = null): Enemy {
     const diff = this.settings.difficulty === 'story' ? 0.72 : this.settings.difficulty === 'antihero' ? 1.3 : 1;
     const baseHp: Record<EnemyKind, number> = { skirmisher: 70, sentinel: 65, warden: 130, wisp: 55, brute: 240, vex_boss: 2600, corvus_boss: 2300, null_boss: 2500, drum_boss: 1700, echo: 300 };
     const heights: Record<EnemyKind, number> = { skirmisher: 1.8, sentinel: 2.4, warden: 2.3, wisp: 2.4, brute: 3.1, vex_boss: 4, corvus_boss: 2.7, null_boss: 2, drum_boss: 4.6, echo: 2.4 };
-    const hp = Math.round(baseHp[kind] * diff);
+    const hp = Math.round(baseHp[kind] * diff * (elite ? ELITES[elite].hp : 1));
+    // Street-level spawns are nudged out of buildings so nothing starts stuck inside a wall
+    if (y === undefined) [x, z] = this.nav.nearestFree(x, z);
     const char = makeCharacter(kind);
     const group = char.group;
     const gy = y ?? this.groundAt(x, z, 100);
@@ -828,7 +885,9 @@ export class Game3D {
       phase: 1, stagger: 0, shielded: kind === 'warden', dead: false, respawn: 0, home: V(x, gy, z),
       temporary, remove: false, char, strike: 0, windup: 1, lastPos: V(x, gy, z), hpBar,
       height: heights[kind], diveTarget: null, warn: null, addsSpawned: false, poise: BOSS_POISE[kind] ?? 0, maxPoise: BOSS_POISE[kind] ?? 0, resistUntil: 0, lastMove: '', chain: 0, lostT: 0, lastHurt: this.time,
+      elite, size: elite ? 1.16 : 1,
     };
+    if (elite) group.add(makeEliteMark(elite, heights[kind]));
     this.enemies.push(e);
     return e;
   }
@@ -850,7 +909,136 @@ export class Game3D {
     this.shakeT = Math.max(this.shakeT, t);
   }
   private showToast(text: string) { this.toast = { text, t: 2.8 }; }
+  // ================= Noodle Run =================
+  private delivery: { stops: THREE.Vector3[]; i: number; heat: number; limit: number; sum: number } | null = null;
+  private legTime(from: THREE.Vector3, to: THREE.Vector3) { return 15 + from.distanceTo(to) / 6.5 + to.y * 0.12; }
+  private startDelivery(o: WorldObject) {
+    if (!this.sandbox && this.campaign.stage < S.KIRA) { this.showToast('MARISOL: “Clear the Plaza first, hero. Then we talk delivery.”'); return; }
+    if (this.siege || this.pylonRun || this.ringRun) { this.showToast('FINISH WHAT YOU STARTED FIRST'); return; }
+    const stops: THREE.Vector3[] = [];
+    let from = o.pos;
+    for (let k = 0; k < 3; k++) {
+      const near = this.world.rooftops.filter((p) => { const d = Math.hypot(p.x - from.x, p.z - from.z); return !stops.includes(p) && d > 26 + k * 8 && d < 74 + k * 16; });
+      const pool = near.length ? near : this.world.rooftops.filter((p) => !stops.includes(p));
+      const next = pool[Math.floor(Math.random() * pool.length)];
+      stops.push(next);
+      from = next;
+    }
+    this.delivery = { stops, i: 0, heat: 1, limit: this.legTime(o.pos, stops[0]), sum: 0 };
+    this.cb.onTriggerDialogue('noodle_start');
+    audioManager.playSfx('ring_pass');
+  }
+  private endDelivery(toast?: string) {
+    this.delivery = null;
+    this.world.dropPad.visible = false;
+    if (toast) this.showToast(toast);
+  }
+  private updateDelivery(dt: number) {
+    const d = this.delivery;
+    if (!d) return;
+    const pad = this.world.dropPad;
+    const to = d.stops[d.i];
+    pad.visible = true;
+    pad.position.copy(to);
+    pad.rotation.y += dt * 1.2;
+    d.heat -= dt / d.limit;
+    if (d.heat <= 0) { this.endDelivery('THE BOWL WENT COLD. MARISOL WILL PRETEND NOT TO NOTICE'); audioManager.playSfx('hurt'); return; }
+    if (Math.hypot(to.x - this.pos.x, to.z - this.pos.z) > 2.8 || Math.abs(to.y - this.pos.y) > 2.4) return;
+    const pct = Math.round(d.heat * 100);
+    d.sum += d.heat;
+    this.addShards(20 + Math.round(d.heat * 30), to.clone().add(V(0, 2.4, 0)));
+    this.burst(to.clone().add(V(0, 1.2, 0)), 0xffb45c, 24, 6);
+    this.pillarFlashes.spawn(to, 0xffc98a, 0.8);
+    audioManager.playSfx('rescue');
+    if (++d.i < d.stops.length) {
+      d.limit = this.legTime(to, d.stops[d.i]);
+      d.heat = 1;
+      this.showToast(`DELIVERED ${pct}% HOT. ${d.stops.length - d.i} TO GO`);
+      return;
+    }
+    const score = Math.round((d.sum / d.stops.length) * 100);
+    const best = this.campaign.noodleBest ?? null;
+    const record = best === null || score > best;
+    if (record) this.campaign.noodleBest = score;
+    this.score += 800 + score * 10;
+    this.addShards(best === null ? 120 : 60, this.pos.clone().add(V(0, 3, 0)));
+    this.endDelivery();
+    this.triggerSynergy(`NOODLE RUN: ${score}% HOT${record ? ', NEW BEST!' : ''}`, '#ffb45c');
+    audioManager.playSfx('ring_finish');
+    this.saveProgress();
+  }
+
+  // ================= Elites =================
+  private links!: CommandLinks;
+  private blasts!: Detonations;
+  private eliteTurn = 0;
+  private eliteTold = new Set<EliteKind>();
+  private elitesAllowed() { return this.sandbox || this.campaign.stage >= S.POOLS; }
+  /** The living Commander protecting this enemy, if any. */
+  private commanderOf(e: Enemy): Enemy | null {
+    if (e.elite === 'commander' || isBoss(e.kind) || e.kind === 'echo') return null;
+    return this.enemies.find((c) => c.elite === 'commander' && !c.dead && !c.remove && c.pos.distanceTo(e.pos) < COMMAND_RANGE) ?? null;
+  }
+  private eliteDown(e: Enemy) {
+    this.score += 600;
+    this.addShards(45, this.enemyCenter(e).add(V(0, 1, 0)));
+    this.shockwaves.spawn(e.pos, ELITES[e.elite!].color, 6, 0.5);
+    this.pillarFlashes.spawn(e.pos, ELITES[e.elite!].color, 0.7);
+    if (e.elite === 'volatile') {
+      this.blasts.add(V(e.pos.x, this.groundAt(e.pos.x, e.pos.z, e.pos.y + 0.5), e.pos.z), 1.2);
+      this.showToast('IT’S ABOUT TO BLOW. GET CLEAR!');
+      audioManager.playSfx('charge_beam');
+    } else if (e.elite === 'commander') {
+      let n = 0;
+      for (const o of this.enemies) {
+        if (o === e || o.dead || o.remove || isBoss(o.kind) || o.pos.distanceTo(e.pos) > COMMAND_RANGE + 3) continue;
+        o.bound = Math.max(o.bound, 2.6);
+        o.telegraph = 0;
+        n++;
+      }
+      if (n) this.showToast('COMMANDER DOWN. THE PACK FALTERS!');
+      audioManager.playSfx('stagger');
+    }
+  }
+  private updateElites(dt: number) {
+    this.links.begin();
+    for (const e of this.enemies) {
+      if (e.dead || e.remove) continue;
+      if (e.elite) {
+        const ring = e.group.getObjectByName('eliteRing');
+        if (ring) ring.rotation.z += dt * 1.4;
+        if (!this.eliteTold.has(e.elite) && !this.toast && e.pos.distanceTo(this.pos) < 22) { this.eliteTold.add(e.elite); this.showToast(ELITES[e.elite].tip); }
+      }
+      if (e.pos.distanceTo(this.pos) < 45) { const c = this.commanderOf(e); if (c) this.links.link(this.enemyCenter(c), this.enemyCenter(e)); }
+    }
+    this.links.end(this.time);
+    this.blasts.update(dt, (at) => {
+      this.shockwaves.spawn(at, 0xff7a3c, 8, 0.5);
+      this.burst(at.clone().add(V(0, 1, 0)), 0xff7a3c, 40, 12);
+      this.shake(0.4, 0.35);
+      audioManager.playSfx('land_heavy');
+      for (const o of [...this.enemies]) {
+        if (o.dead || o.remove || o.pos.distanceTo(at) > BLAST_RADIUS + 0.5) continue;
+        this.damageEnemy(o, 75, o.pos.clone().sub(at).setY(0).normalize().multiplyScalar(12), true);
+      }
+      if (Math.hypot(this.pos.x - at.x, this.pos.z - at.z) < BLAST_RADIUS && Math.abs(this.pos.y - at.y) < 3) this.damagePlayer(24, at);
+    });
+  }
+
   private barkCd = 0;
+  private tauntT = 9;
+  private tauntI = 0;
+  /** Bosses talk between attacks. Never covers a warning: it waits for the toast line to be free. */
+  private updateTaunts(dt: number) {
+    const boss = this.enemies.find((e) => isBoss(e.kind) && !e.dead && !e.remove);
+    if (!boss) { this.tauntT = 9; return; }
+    this.tauntT -= dt;
+    if (this.tauntT > 0 || this.toast || boss.stagger > 0 || boss.telegraph > 0) return;
+    const lines = BOSS_TAUNTS[boss.kind];
+    if (!lines) return;
+    this.tauntT = 13 + Math.random() * 6;
+    this.showToast(lines[this.tauntI++ % lines.length]);
+  }
   private bark(kind: keyof typeof EXE_BARKS, chance = 1) {
     if (this.barkCd > 0 || Math.random() > chance) return;
     const lines = EXE_BARKS[kind];
@@ -1066,7 +1254,7 @@ export class Game3D {
     this.supercharged = false;
     this.blastT = 0.3;
     this.expression = 'fierce'; this.exprT = 0.6;
-    audioManager.playSfx('charge_beam');
+    audioManager.playSfx('beam_fire');
     this.shake(0.15, 0.15);
     const dir = this.aim();
     const origin = this.chest().addScaledVector(dir, 0.8);
@@ -1122,7 +1310,8 @@ export class Game3D {
     this.meleeT = 0.26;
     this.meleeCd = this.meleeStep === 3 ? 0.34 : 0.2;
     this.meleeReset = 0.75;
-    audioManager.playSfx('melee');
+    audioManager.playSfx(this.meleeStep === 3 ? 'melee_heavy' : 'melee');
+    if (this.meleeStep === 3) this.shockwaves.spawn(this.pos.clone().addScaledVector(this.forwardDir(), 1.6), 0x7fe9ff, 4.5, 0.4);
     // Magnetism: snap toward a close target
     const t = this.findTarget(this.forwardDir(), 7, -0.2);
     if (t) {
@@ -1193,10 +1382,11 @@ export class Game3D {
   private landDive(speed: number) {
     this.diving = false;
     const power = Math.min(1.8, 0.8 + speed / 40);
-    audioManager.playSfx('charge_beam');
-    audioManager.playSfx('land');
+    audioManager.playSfx('land_heavy');
+    audioManager.playSfx('melee_heavy');
     this.shake(0.45, 0.35);
     this.hitstop = 0.06;
+    this.shockwaves.spawn(this.pos, 0x59d8ff, 5.5 + power * 2, 0.5);
     for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2; this.burst(this.pos.clone().add(V(Math.cos(a) * 1.6, 0.25, Math.sin(a) * 1.6)), 0x59d8ff, 1, 9, 0.5); }
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -1214,9 +1404,11 @@ export class Game3D {
       return;
     }
     o.activated = true;
-    audioManager.playSfx('synergy');
+    audioManager.playSfx('sigil_break');
     this.paintSigil(o);
     this.burst(o.pos.clone().add(V(0, 5.5, 0)), 0x34d399, 22, 7);
+    this.shockwaves.spawn(o.pos, 0x34d399, 8, 0.6);
+    this.pillarFlashes.spawn(o.pos, 0x6ee7b7, 0.8);
     this.score += 400;
     this.addShards(SHARD_REWARDS.sigil, o.pos.clone().add(V(0, 6, 0)));
     if (!this.campaign.sigils.includes(o.id)) this.campaign.sigils.push(o.id);
@@ -1228,7 +1420,9 @@ export class Game3D {
   private freezePool(o: WorldObject) {
     o.activated = true;
     (o.mesh as THREE.Mesh).material = this.iceMat;
+    audioManager.playSfx('pool_freeze');
     this.burst(o.pos.clone().add(V(0, 1, 0)), 0xcffafe, 20, 6);
+    this.shockwaves.spawn(o.pos, 0xcffafe, 9, 0.6);
     if (!this.campaign.plasmaFrozen.includes(o.id)) this.campaign.plasmaFrozen.push(o.id);
     this.showToast(`PLASMA POOL FROZEN (${this.campaign.plasmaFrozen.length}/3)`);
     this.saveProgress();
@@ -1244,12 +1438,13 @@ export class Game3D {
   private rescue(o: WorldObject) {
     o.activated = true;
     o.mesh.visible = false;
-    audioManager.playSfx('victory');
+    audioManager.playSfx('rescue');
     this.burst(o.pos.clone().add(V(0, 1.4, 0)), 0xa855f7, 26, 7);
+    this.pillarFlashes.spawn(o.pos, 0xc084fc, 0.8);
     this.addShards(SHARD_REWARDS.civilian, o.pos.clone().add(V(0, 2, 0)));
     this.score += 600;
     if (!this.campaign.civilians.includes(o.id)) this.campaign.civilians.push(o.id);
-    const idx = parseInt(o.id.split('_')[1] || '0', 10) % 6;
+    const idx = parseInt(o.id.split('_')[1] || '0', 10) % CITIZENS.length;
     this.cb.onTriggerDialogue(`civ_${idx}`);
     this.saveProgress();
   }
@@ -1277,17 +1472,24 @@ export class Game3D {
         let n = 0;
         for (const w of this.world.objects) if (w.kind === 'civilian' && !w.activated && !w.discovered) { w.discovered = true; n++; }
         if (n > 0) window.setTimeout(() => this.showToast(`GUS MARKED ${n} TRAPPED CITIZEN(S) ON YOUR MAP`), 400);
+      } else if (o.npc === 'lan') {
+        this.toggleCompanion();
       }
     } else if (o.kind === 'civilian') {
       this.rescue(o);
     } else if (o.kind === 'gate') {
       this.enterVeil();
+    } else if (o.kind === 'stand') {
+      this.startDelivery(o);
     } else if (o.kind === 'ring_start') {
+      if (this.delivery) { this.showToast('NOODLES FIRST. THEY’RE GETTING COLD'); return; }
       if (!this.unlocked.has('flight')) { this.cb.onTriggerDialogue('ring_locked'); return; }
       this.ringRun = { idx: 0, time: 0 };
       this.world.rings.forEach((r) => { r.mesh.visible = true; });
       audioManager.playSfx('synergy');
       this.showToast(`SKYRING RUN! Fly through 8 rings in ${RING_TIME_LIMIT}s`);
+      const quip = RING_RUN_QUIPS[Math.floor(Math.random() * RING_RUN_QUIPS.length)];
+      window.setTimeout(() => { if (this.ringRun) this.showToast(quip); }, 3200);
     }
   }
 
@@ -1303,8 +1505,9 @@ export class Game3D {
     });
     const target = rings[rr.idx];
     if (target && target.pos.distanceTo(this.pos.clone().add(V(0, 1, 0))) < 3.4) {
-      audioManager.playSfx('pickup');
+      audioManager.playSfx('ring_pass');
       this.burst(target.pos, 0x22d3ee, 16, 6);
+      this.shockwaves.spawn(target.pos, 0x22d3ee, 4, 0.4);
       rr.idx++;
       if (rr.idx >= rings.length) {
         const t = Math.round(rr.time * 10) / 10;
@@ -1313,6 +1516,8 @@ export class Game3D {
         if (best === null || t < best) this.campaign.ringBest = t;
         this.addShards(first ? SHARD_REWARDS.ring : 50, this.pos.clone().add(V(0, 2.5, 0)));
         this.triggerSynergy(`SKYRING CLEARED: ${t}s${best === null || t < best ? ' — NEW BEST!' : ''}`, '#22d3ee');
+        audioManager.playSfx('ring_finish');
+        this.pillarFlashes.spawn(this.pos, 0x22d3ee, 0.9);
         this.endRingRun();
         this.saveProgress();
       }
@@ -1348,8 +1553,11 @@ export class Game3D {
       mesh.position.copy(spot);
       this.scene.add(mesh);
       this.breach = { pos: spot.clone(), mesh, spawned: false, ids: [] };
-      audioManager.playSfx('chrono');
-      this.showToast(`RIFT BREACH DETECTED — ${districtAt(spot.x, spot.z).toUpperCase()}`);
+      audioManager.playSfx('breach_open');
+      this.pillarFlashes.spawn(spot, 0xe879f9, 1.1, 18);
+      this.shockwaves.spawn(spot, 0xa855f7, 9, 0.7);
+      const name = BREACH_NAMES[Math.floor(Math.random() * BREACH_NAMES.length)].toUpperCase();
+      this.showToast(`RIFT BREACH “${name}” — ${districtAt(spot.x, spot.z).toUpperCase()}`);
       return;
     }
     const b = this.breach;
@@ -1361,7 +1569,7 @@ export class Game3D {
       const kinds: EnemyKind[] = late ? ['skirmisher', 'brute', 'warden', 'sentinel', 'wisp'] : ['skirmisher', 'skirmisher', 'sentinel', 'wisp'];
       b.ids = kinds.map((k, i) => {
         const a = (i / kinds.length) * Math.PI * 2;
-        const e = this.spawnEnemy(k, b.pos.x + Math.cos(a) * 5, b.pos.z + Math.sin(a) * 5, true);
+        const e = this.spawnEnemy(k, b.pos.x + Math.cos(a) * 5, b.pos.z + Math.sin(a) * 5, true, undefined, i === 0 && this.elitesAllowed() ? ELITE_ORDER[this.eliteTurn++ % 3] : null);
         this.burst(e.pos.clone().add(V(0, 1, 0)), 0xe879f9, 10, 5);
         return e.id;
       });
@@ -1375,7 +1583,9 @@ export class Game3D {
       if (!alive) {
         this.scene.remove(b.mesh);
         this.burst(b.pos.clone().add(V(0, 3, 0)), 0xe879f9, 30, 9);
-        audioManager.playSfx('victory');
+        this.shockwaves.spawn(b.pos, 0xe879f9, 10, 0.7);
+        this.pillarFlashes.spawn(b.pos, 0xf0abfc, 0.9);
+        audioManager.playSfx('breach_seal');
         this.addShards(SHARD_REWARDS.breach, b.pos.clone().add(V(0, 3, 0)));
         this.gain(2500);
         this.campaign.breachesCleared++;
@@ -1447,8 +1657,10 @@ export class Game3D {
     this.hitstop = 0.12;
     const away = V(this.pos.x - e.pos.x, 0, this.pos.z - e.pos.z);
     if (away.length() < 9) this.vel.addScaledVector(away.normalize(), 16);
-    audioManager.playSfx('chrono');
-    audioManager.playSfx('blackhole');
+    audioManager.playSfx('phase');
+    audioManager.stinger('phase');
+    this.shockwaves.spawn(e.pos, color, 12, 0.8);
+    this.pillarFlashes.spawn(e.pos, color, 1);
     this.showToast(toast);
   }
 
@@ -1492,7 +1704,9 @@ export class Game3D {
     let dmg = 40;
     if (!target) { this.bolt(from, from.clone().addScaledVector(this.camForward(), 9)); return; }
     this.facing = Math.atan2(target.pos.x - this.pos.x, target.pos.z - this.pos.z);
-    for (let i = 0; i < 5 && target; i++) {
+    const soaked = !this.inVeil && this.weather.rain > 0.35;
+    if (soaked) dmg = 46;
+    for (let i = 0; i < (soaked ? 8 : 5) && target; i++) {
       const c = this.enemyCenter(target);
       this.bolt(at, c);
       this.burst(c, 0xffe14d, 8, 5);
@@ -1502,7 +1716,7 @@ export class Game3D {
       dmg = Math.round(dmg * 0.88);
       at = c;
       let best: Enemy | null = null;
-      let bd = 10;
+      let bd = soaked ? 15 : 10;
       for (const e of this.enemies) { if (e.dead || e.remove || hit.has(e.id)) continue; const d = this.enemyCenter(e).distanceTo(c); if (d < bd) { bd = d; best = e; } }
       target = best;
     }
@@ -1604,11 +1818,12 @@ export class Game3D {
     }
     return V(cx, 0, cz);
   }
-  private wave(kinds: EnemyKind[], cx: number, cz: number, r: number): string[] {
-    return kinds.map((k) => {
+  /** The first enemy of a wave can be an elite. */
+  private wave(kinds: EnemyKind[], cx: number, cz: number, r: number, elite: EliteKind | null = null): string[] {
+    return kinds.map((k, i) => {
       const p = this.openSpot(cx, cz, r);
       this.burst(p.clone().add(V(0, 1, 0)), 0xe879f9, 12, 5);
-      return this.spawnEnemy(k, p.x, p.z, true).id;
+      return this.spawnEnemy(k, p.x, p.z, true, undefined, i === 0 ? elite : null).id;
     });
   }
   /** Story enemies must stay reachable: anything stuck in a wall or lured far away is brought back. */
@@ -1666,7 +1881,9 @@ export class Game3D {
         if (!c.pylons.includes(r.o.id)) c.pylons.push(r.o.id);
         this.pylonRun = null;
         this.burst(r.o.pos.clone().add(V(0, 6.7, 0)), 0xffe14d, 40, 11);
-        audioManager.playSfx('victory');
+        this.shockwaves.spawn(r.o.pos, 0xffe14d, 9, 0.6);
+        this.pillarFlashes.spawn(r.o.pos, 0xfde68a, 1);
+        audioManager.playSfx('pylon_online');
         this.gain(3000);
         this.addShards(40, r.o.pos.clone().add(V(0, 5, 0)));
         this.triggerSynergy(`PYLON ONLINE (${c.pylons.length}/3)`, '#ffe14d');
@@ -1706,8 +1923,9 @@ export class Game3D {
             this.completeStage(S.SIEGE);
           } else {
             const sets: EnemyKind[][] = [['skirmisher', 'skirmisher', 'skirmisher', 'sentinel', 'skirmisher'], ['warden', 'warden', 'wisp', 'sentinel', 'wisp', 'skirmisher'], ['drum_boss', 'skirmisher', 'skirmisher']];
-            this.siege.ids = this.wave(sets[w - 1], SIEGE_POS.x, SIEGE_POS.z, 13);
+            this.siege.ids = this.wave(sets[w - 1], SIEGE_POS.x, SIEGE_POS.z, 13, w === 2 ? 'commander' : null);
             if (w > 1) this.dropOrbs(this.pos, 2, 25);
+            if (w === 1) audioManager.setMusic('siege');
             if (w === 3) { this.cb.onTriggerDialogue('siege_boss'); audioManager.setMusic('corvus'); }
             else this.showToast(`WAVE ${w} OF 3`);
           }
@@ -1731,13 +1949,16 @@ export class Game3D {
     this.veilLast = this.veil.islands[0];
     this.flying = false;
     this.endRingRun();
+    this.endDelivery();
     this.pos.copy(this.veil.start);
     this.vel.set(0, 0, 0);
     this.camPos.set(0, 0, 0);
     this.camYaw = 0;
     this.facing = Math.PI;
     audioManager.playSfx('blackhole');
-    audioManager.setMusic('title');
+    audioManager.setMusic('veil');
+    audioManager.setRain(0);
+    this.pillarFlashes.spawn(this.pos, 0xd9a8ff, 1.2, 22);
     if (!this.sandbox) this.cb.onTriggerDialogue('veil_enter');
   }
   private leaveVeil() {
@@ -1937,7 +2158,8 @@ export class Game3D {
     }
     const aura = this.combo >= 5 ? 1.18 : 1;
     const open = e.maxPoise > 0 && e.stagger > 0 ? 1.5 : 1;
-    const final = Math.max(1, Math.round(dmg * aura * this.dmgMult() * open));
+    const guarded = this.commanderOf(e) !== null;
+    const final = Math.max(1, Math.round(dmg * aura * this.dmgMult() * open * (guarded ? 0.6 : 1)));
     e.hp -= final;
     e.lastHurt = this.time;
     if (e.poise > 0 && e.stagger <= 0) {
@@ -1953,6 +2175,9 @@ export class Game3D {
         this.triggerSynergy('STAGGERED — HIT HIM NOW', '#ffc94d');
         this.shake(0.4, 0.3);
         this.hitstop = 0.1;
+        this.shockwaves.spawn(e.pos, 0xffc94d, 7, 0.6);
+        this.pillarFlashes.spawn(e.pos, 0xffe9a8, 0.8);
+        audioManager.playSfx('stagger');
       }
     }
     e.hitFlash = 0.12;
@@ -1962,9 +2187,10 @@ export class Game3D {
     this.comboDecay = 3.6;
     this.score += final * 4;
     if (final >= 30) this.hitstop = Math.max(this.hitstop, 0.045);
-    audioManager.playSfx('hit');
+    if (this.combo === 4 || this.combo === 7 || this.combo === 11 || this.combo === 16 || this.combo === 22 || this.combo === 30) audioManager.playSfx('combo_up');
+    else audioManager.playSfx('hit');
     this.burst(this.enemyCenter(e), 0x38bdf8, 8, 5);
-    this.dmgText.spawn(this.enemyCenter(e).add(V(0, e.height * 0.6, 0)), `${final}`, final >= 45 ? '#fde047' : '#ffffff', final >= 45);
+    this.dmgText.spawn(this.enemyCenter(e).add(V(0, e.height * 0.6, 0)), `${final}`, guarded ? '#d8b56a' : final >= 45 ? '#fde047' : '#ffffff', final >= 45 && !guarded);
     e.hpBar?.set(Math.max(0, e.hp / e.maxHp), e.shielded);
     if (e.hp > 0) return;
 
@@ -1975,7 +2201,7 @@ export class Game3D {
     this.burst(this.enemyCenter(e), bossHit ? 0xe879f9 : 0x94eed8, bossHit ? 60 : 26, bossHit ? 12 : 8);
     this.shake(bossHit ? 0.6 : 0.15, bossHit ? 0.6 : 0.15);
     if (e.temporary) { e.remove = true; this.scene.remove(e.group); }
-    if (bossHit) this.losses = 0;
+    if (bossHit) { this.losses = 0; window.setTimeout(() => { if (!this.disposed) { this.barkCd = 0; this.bark('victory'); } }, 3200); }
 
     if (e.kind === 'vex_boss') {
       this.score += 5000;
@@ -2028,6 +2254,7 @@ export class Game3D {
       } else this.showToast('CORVUS DEFEATED (SIMULATION)');
       return;
     }
+    if (e.elite) this.eliteDown(e);
     this.score += 350;
     this.gain(550);
     if (Math.random() < (this.hp < this.maxHp() * 0.5 ? 0.45 : 0.18)) this.dropOrbs(e.pos, 1, 15);
@@ -2072,7 +2299,7 @@ export class Game3D {
     if (!this.flying) this.vel.y = Math.max(this.vel.y, 4);
     this.shake(0.25, 0.2);
     this.dmgText.spawn(this.chest().add(V(0, 1.2, 0)), `-${dmg}`, '#f43f5e', true);
-    if (this.hp > 0 && this.hp < this.maxHp() * 0.3) this.bark('lowHp', 0.6);
+    if (this.hp > 0 && this.hp < this.maxHp() * 0.3) { this.bark('lowHp', 0.6); audioManager.playSfx('low_hp'); }
     if (this.hp <= 0) {
       this.dead = true;
       this.endRingRun();
@@ -2198,25 +2425,60 @@ export class Game3D {
     this.updatePowersFx(dt);
     this.updateRingRun(dt);
     this.updateBossTriggers();
+    this.updateTaunts(dt);
+    this.updateElites(dt);
+    this.updateDelivery(dt);
     this.updateParticles(dt);
     this.dmgText.update(dt);
+    this.shockwaves.update(dt);
+    this.pillarFlashes.update(dt);
+    if (this.dodgeT > 0 || this.diving || (this.flying && this.vel.length() > 13)) this.trail.push(this.pos.clone().add(V(0, 1, 0)), this.diving ? 0.6 : 0.42);
+    this.trail.update(dt);
     this.updateRig(dt);
     this.updateCamera(dt);
 
     // Sun & shadows follow EXE through the open world
     this.sun.position.copy(this.pos).add(V(45, 80, 30));
     this.sun.target.position.copy(this.pos);
+    const turned = this.weather.update(dt, this.time, this.camera.position, this.inVeil);
+    if (turned === 'start' && !this.rainTold) { this.rainTold = true; this.showToast('RAIN: VOLT ARCS FURTHER, FIRE BURNS OUT FASTER'); }
+    const rain = this.inVeil ? 0 : this.weather.rain;
+    this.sky.overcast = rain;
+    this.fog.near = this.fogNear * (1 - 0.35 * rain);
+    this.fog.far = this.fogFar * (1 - 0.3 * rain);
+    audioManager.setRain(rain);
     this.sky.update(this.time + 8, this.camera.position, this.sun, this.hemi, this.fog, this.world.lampMat);
     this.world.city.uNight.value = this.sky.night;
+    const gu = this.world.ground;
+    gu.uNight.value = this.sky.night;
+    gu.uTime.value = energyTime.value = this.time;
+    gu.uWet.value = this.weather.wet;
+    gu.uRain.value = rain;
+    this.world.streetLights.setNight(Math.max(this.sky.night, rain * 0.55), this.weather.wet);
+    gu.uSky.value.copy(this.fog.color);
+    this.world.city.uSky.value.copy(this.fog.color);
     this.danger = this.comboDecay > 0 || this.regenT < 2 ? 1.5 : Math.max(0, this.danger - dt);
+    this.atmosphere.update(dt, this.time, this.pos, this.sky.night, this.inVeil);
     if (!this.inVeil) this.life.update(dt, this.danger > 0 ? this.pos : null);
     else this.veil.hanging.position.y = 408 + Math.sin(this.time * 0.25) * 1.5;
     audioManager.setIntensity(this.danger > 0 ? 1 : this.runT > 1.2 || this.flying ? 0.55 : 0.3);
     const orbit = this.scene.getObjectByName('spireOrbit');
     if (orbit) orbit.rotation.y += dt * 0.25;
-    this.world.npcs.forEach((c, id) => { if (c.group.position.distanceTo(this.pos) < 70) c.animate({ time: this.time + id.length, dt, move: 0, tell: 0, strike: 0, talking: this.interactTarget?.id === id }); });
+    if (!this.twinIntro && !this.inVeil && Math.hypot(this.pos.x + 96, this.pos.z - 108) < 16) {
+      this.twinIntro = true;
+      this.cb.onTriggerDialogue('lan_twin');
+    }
+    this.updateCompanion(dt);
+    this.world.npcs.forEach((c, id) => {
+      if (id === 'npc_lan') return;
+      if (c.group.position.distanceTo(this.pos) < 70) c.animate({ time: this.time + id.length, dt, move: 0, tell: 0, strike: 0, talking: this.interactTarget?.id === id });
+    });
     const fountainTop = this.scene.getObjectByName('fountainTop');
     if (fountainTop) fountainTop.position.y = 5.6 + Math.sin(this.time * 2) * 0.3;
+
+    // Skip distant city detail
+    this.cullT -= dt;
+    if (this.cullT <= 0) { this.cullT = 0.2; cullSectors(this.world.sectors, this.pos.x, this.pos.z); }
 
     // Autosave
     this.autosaveT += dt;
@@ -2337,7 +2599,7 @@ export class Game3D {
     const gy = this.groundAt(this.pos.x, this.pos.z, this.pos.y);
     if (this.pos.y <= gy) {
       if (this.diving) this.landDive(-this.vel.y);
-      if (!this.grounded && this.vel.y < -14) { this.burst(this.pos.clone().add(V(0, 0.2, 0)), 0x94eed8, 14, 5, 0.5); this.shake(0.12, 0.12); audioManager.playSfx('land'); }
+      if (!this.grounded && this.vel.y < -14) { this.burst(this.pos.clone().add(V(0, 0.2, 0)), 0x94eed8, 14, 5, 0.5); this.shake(0.12, 0.12); audioManager.playSfx('land'); if (this.vel.y < -20) { audioManager.playSfx('land_heavy'); this.shockwaves.spawn(this.pos, 0x94eed8, 3.5, 0.35); } }
       this.pos.y = gy;
       if (this.vel.y < 0) this.vel.y = 0;
       this.grounded = true;
@@ -2412,6 +2674,10 @@ export class Game3D {
   }
 
   private updateEnemies(dt: number) {
+    // Beyond this a Riftborn is a few pixels tall but still costs a full set of draw calls
+    const enemyRange = this.settings.quality === 'low' ? 70 : this.settings.quality === 'medium' ? 95 : 120;
+    this.director.update(dt, this.enemies, this.pos, this.camForward(), this.settings.difficulty);
+    if (this.pos.y < 1.5) this.nav.setGoal(this.pos.x, this.pos.z);
     for (const e of this.enemies) {
       if (e.remove) continue;
       if (e.dead) {
@@ -2426,13 +2692,13 @@ export class Game3D {
         }
         continue;
       }
-      const edt = dt * this.timeScaleAt(e.pos);
+      const edt = dt * this.timeScaleAt(e.pos) * (e.elite === 'swift' ? 1.32 : 1);
       e.group.position.copy(e.pos);
       e.group.rotation.y = e.facing;
       // Hit flash / frozen tint
       const flashHex = e.hitFlash > 0 ? 0xffffff : e.frozen > 0 ? 0x155e75 : e.burn > 0 ? 0x7c2d12 : -1;
       e.char.mat.emissive.setHex(flashHex >= 0 ? flashHex : 0x000000);
-      e.group.visible = e.pos.distanceTo(this.pos) < 150;
+      e.group.visible = isBoss(e.kind) || e.kind === 'echo' || e.pos.distanceTo(this.pos) < enemyRange;
       const held = e.frozen > 0 || e.bound > 0 || e.stagger > 0;
       if (e.telegraph > 0) e.windup = Math.max(e.windup, e.telegraph);
       else { if (e.windup > 0.01) e.strike = 1; e.windup = 0; }
@@ -2454,9 +2720,9 @@ export class Game3D {
       }
       // Telegraph pulse (readable attack tells)
       const tel = e.telegraph > 0 ? 1 + Math.sin(this.time * 40) * 0.035 : 1;
-      e.group.scale.setScalar(tel);
+      e.group.scale.setScalar(tel * e.size);
       if (e.telegraph > 0 && flashHex < 0) e.char.mat.emissive.setHex(Math.sin(this.time * 40) > 0 ? 0x5a1400 : 0x1c0600);
-      if (e.frozen > 0 || e.bound > 0 || e.stagger > 0 || this.dead) { e.vel.multiplyScalar(0.8); continue; }
+      if (e.frozen > 0 || e.bound > 0 || e.stagger > 0 || this.dead) { this.director.release(e.id); e.vel.multiplyScalar(0.8); continue; }
 
       const toP = this.pos.clone().sub(e.pos);
       const flat = Math.hypot(toP.x, toP.z);
@@ -2476,27 +2742,74 @@ export class Game3D {
       if (e.kind === 'echo') { this.updateEcho(e, edt, flat); continue; }
 
       const flyer = e.kind === 'wisp' || e.kind === 'sentinel';
+      const sep = this.director.separation(e, this.enemies, e.kind === 'brute' ? 3.5 : 2.5);
+      const orbitSign = this.director.getOrbitSign(e.id);
+      const tangent = V(-dir.z * orbitSign, 0, dir.x * orbitSign);
+      const holdR = this.director.perimeterRadius(e.kind);
+
+      // Street-level awareness: lose sight behind a building and they path round it instead of grinding into it
+      const grounded2D = this.pos.y < 1.5 && e.pos.y < 4;
+      const sees = !grounded2D || this.nav.lineClear(e.pos.x, e.pos.z, this.pos.x, this.pos.z);
+
+      if (!sees && e.telegraph <= 0 && flat < 56) {
+        const path = this.nav.direction(e.pos.x, e.pos.z);
+        if (path) {
+          this.director.release(e.id);
+          const accel = e.kind === 'brute' ? 11 : e.kind === 'warden' ? 13 : 20;
+          e.vel.x += path.x * accel * edt;
+          e.vel.z += path.z * accel * edt;
+          e.vel.addScaledVector(sep, 8 * edt);
+          e.vel.multiplyScalar(Math.max(0, 1 - edt * 3.5));
+          e.facing = Math.atan2(path.x, path.z);
+          const before = e.pos.clone();
+          e.pos.addScaledVector(e.vel, edt);
+          if (this.pointInSolid(e.pos.clone().add(V(0, 0.8, 0)))) { e.pos.copy(before); e.vel.multiplyScalar(0.4); }
+          const floor = this.groundAt(e.pos.x, e.pos.z, e.pos.y + 0.5);
+          e.pos.y = flyer ? e.pos.y + (floor + 1.2 - e.pos.y) * Math.min(1, edt * 2.5) : floor;
+          continue;
+        }
+      }
+
+      // Nimble Skirmishers read incoming fire and sidestep it (never on Story)
+      if (e.kind === 'skirmisher' && e.telegraph <= 0 && this.settings.difficulty !== 'story' && this.time >= (this.dodgeReadyAt.get(e.id) ?? 0)) {
+        const incoming = this.projectiles.find((p) => p.owner === 'player' && p.mesh.position.distanceTo(e.pos) < 9
+          && p.vel.x * (e.pos.x - p.mesh.position.x) + p.vel.z * (e.pos.z - p.mesh.position.z) > 0);
+        if (incoming) {
+          this.dodgeReadyAt.set(e.id, this.time + 1.8);
+          if (Math.random() < (this.settings.difficulty === 'antihero' ? 0.65 : 0.35)) {
+            e.vel.addScaledVector(tangent, 15);
+            this.burst(this.enemyCenter(e), 0xc77dff, 6, 3);
+          }
+        }
+      }
+
       if (e.kind === 'brute') {
         if (e.telegraph > 0) {
           e.telegraph -= edt;
-          if (e.warn) (e.warn.material as THREE.MeshBasicMaterial).opacity = 0.3 + (1 - e.telegraph / 0.95) * 0.5;
+          if (e.warn) (e.warn.material as THREE.MeshBasicMaterial).opacity = 0.3 + (1 - e.telegraph / 0.95) * 0.55;
           if (e.telegraph <= 0) {
-            this.burst(e.pos.clone().add(V(0, 0.4, 0)), 0xf97316, 30, 9);
-            this.shake(0.3, 0.25);
+            this.director.release(e.id);
+            this.burst(e.pos.clone().add(V(0, 0.4, 0)), 0xf97316, 32, 9.5);
+            this.shake(0.32, 0.28);
             audioManager.playSfx('blackhole');
-            if (Math.hypot(this.pos.x - e.pos.x, this.pos.z - e.pos.z) < 4.8 && this.pos.y - e.pos.y < 2.2) this.damagePlayer(22, e.pos);
+            if (Math.hypot(this.pos.x - e.pos.x, this.pos.z - e.pos.z) < 5.0 && this.pos.y - e.pos.y < 2.2) this.damagePlayer(22, e.pos);
             if (e.warn) { this.scene.remove(e.warn); e.warn = null; }
           }
-        } else if (flat < 5.5 && e.attackCd <= 0) {
+        } else if (flat < 5.8 && e.attackCd <= 0 && this.director.requestHeavy(e.id)) {
           e.telegraph = 0.95;
-          e.attackCd = 3;
-          const warn = new THREE.Mesh(new THREE.RingGeometry(0.6, 4.8, 32), new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+          e.attackCd = 3.2;
+          const warn = new THREE.Mesh(new THREE.RingGeometry(0.6, 5.0, 36), new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
           warn.rotation.x = -Math.PI / 2;
           warn.position.copy(e.pos).add(V(0, 0.08, 0));
           this.scene.add(warn);
           if (e.warn) this.scene.remove(e.warn);
           e.warn = warn;
-        } else if (flat < 40) e.vel.addScaledVector(dir, 8 * edt);
+        } else if (flat < 42) {
+          // Relentless heavy stalk, leaving slight space when another Brute holds heavy token
+          const pull = flat > holdR ? 9.5 : 4.5;
+          e.vel.addScaledVector(dir, pull * edt);
+          e.vel.addScaledVector(sep, 10 * edt);
+        }
         e.vel.multiplyScalar(Math.max(0, 1 - edt * 3.5));
         const prevB = e.pos.clone();
         e.pos.addScaledVector(e.vel, edt);
@@ -2505,28 +2818,57 @@ export class Game3D {
         if (e.warn) e.warn.position.set(e.pos.x, e.pos.y + 0.08, e.pos.z);
         continue;
       }
+
       if (e.telegraph > 0) {
         e.telegraph -= edt;
         if (e.telegraph <= 0) {
+          this.director.release(e.id);
           if (flyer) {
-            this.fire('orb', 'enemy', this.enemyCenter(e), this.chest().sub(this.enemyCenter(e)).normalize(), 14, 13, e.kind === 'wisp' ? 0xe879f9 : 0xf43f5e, 0.3, false, 3.2);
+            const skill = this.settings.difficulty === 'story' ? 0 : this.settings.difficulty === 'antihero' ? 0.9 : 0.55;
+            const [ax, az] = leadOffset(flat, 14, this.vel.x, this.vel.z, skill);
+            this.fire('orb', 'enemy', this.enemyCenter(e), this.chest().add(V(ax, 0, az)).sub(this.enemyCenter(e)).normalize(), 14, 13.5, e.kind === 'wisp' ? 0xe879f9 : 0xf43f5e, 0.3, false, 3.2);
           } else {
-            e.vel.addScaledVector(V(Math.sin(e.facing), 0, Math.cos(e.facing)), e.kind === 'warden' ? 12 : 16);
+            e.vel.addScaledVector(V(Math.sin(e.facing), 0, Math.cos(e.facing)), e.kind === 'warden' ? 12.5 : 17.5);
             e.dashT = 0.45;
           }
         }
       } else if (e.kind === 'skirmisher') {
-        if (flat < 14 && e.attackCd <= 0) { e.telegraph = 0.45; e.attackCd = 1.9; }
-        else if (flat < 40) e.vel.addScaledVector(dir, 22 * edt);
+        // Low-HP skirmishers briefly flank wider instead of blindly suiciding
+        const wounded = e.hp / e.maxHp < 0.35;
+        if (flat < 13 && e.attackCd <= 0 && this.director.requestMelee(e.id)) {
+          e.telegraph = 0.48;
+          e.attackCd = 1.9;
+        } else if (flat < 42) {
+          const desiredR = wounded ? 8.2 : holdR;
+          const radial = flat > desiredR + 1.2 ? 17 : flat < desiredR - 1.2 ? -9 : 0;
+          e.vel.addScaledVector(dir, radial * edt);
+          // Tactical flank weave while awaiting token
+          e.vel.addScaledVector(tangent, (e.attackCd > 0.2 ? 12 : 8) * edt);
+          e.vel.addScaledVector(sep, 14 * edt);
+        }
       } else if (e.kind === 'warden') {
-        if (flat < 9 && e.attackCd <= 0) { e.telegraph = 0.6; e.attackCd = 2.4; }
-        else if (flat < 40) e.vel.addScaledVector(dir, 11 * edt);
+        if (flat < 9 && e.attackCd <= 0 && this.director.requestMelee(e.id)) {
+          e.telegraph = 0.62;
+          e.attackCd = 2.4;
+        } else if (flat < 42) {
+          // Phalanx stance: hold steady shield wall facing EXE while teammates flank
+          const push = flat > holdR ? 10 : flat < 4.2 ? -4 : 0;
+          e.vel.addScaledVector(dir, push * edt);
+          e.vel.addScaledVector(tangent, 3.5 * edt);
+          e.vel.addScaledVector(sep, 12 * edt);
+        }
       } else {
-        if (flat < 28 && e.attackCd <= 0) { e.telegraph = 0.55; e.attackCd = e.kind === 'wisp' ? 2.0 : 2.4; }
-        else if (flat < 9) e.vel.addScaledVector(dir, -14 * edt);
-        else if (flat < 40) e.vel.addScaledVector(dir, 7 * edt);
-        // Orbit strafe
-        e.vel.addScaledVector(V(-dir.z, 0, dir.x), Math.sin(this.time + e.home.x) * 4 * edt);
+        if (flat < 28 && e.attackCd <= 0 && this.director.requestRanged(e.id)) {
+          e.telegraph = 0.56;
+          e.attackCd = e.kind === 'wisp' ? 2.1 : 2.5;
+        } else if (flat < 9.5) {
+          e.vel.addScaledVector(dir, -14 * edt);
+        } else if (flat < 42) {
+          e.vel.addScaledVector(dir, (flat > 18 ? 8 : 2) * edt);
+        }
+        // Clean aerial orbit flank
+        e.vel.addScaledVector(tangent, 6.5 * Math.sin(this.time * 0.8 + e.home.x) * edt);
+        e.vel.addScaledVector(sep, 11 * edt);
       }
 
       if (e.dashT > 0 && flat < 1.9 && Math.abs(toP.y) < 2.2) { this.damagePlayer(e.kind === 'warden' ? 17 : 11, e.pos); e.dashT = 0; }
@@ -2729,7 +3071,7 @@ export class Game3D {
             let dmg = p.damage;
             if (this.stealthT > 0) { dmg = Math.round(dmg * 1.65); this.stealthT = 0; this.triggerSynergy('UMBRAL AMBUSH!', '#818cf8'); }
             if (p.kind === 'pyro') {
-              e.burn = 3.2;
+              e.burn = !this.inVeil && this.weather.rain > 0.35 ? 1.6 : 3.2;
               if (e.bound > 0) { dmg = Math.round(dmg * 1.85); this.triggerSynergy('SEARING SHACKLE!', '#fb923c'); }
             } else if (p.kind === 'arctic') {
               this.lock(e, 'frozen', 3.4);
@@ -2791,13 +3133,15 @@ export class Game3D {
         if (mk) {
           mk.rotation.y += dt * 2;
           const relevant = !this.sandbox && ((o.npc === 'kira' && this.campaign.stage === S.KIRA) || (o.npc === 'pike' && this.campaign.stage === S.CRYSTALS));
-          mk.visible = relevant || o.npc !== 'kira';
+          mk.visible = o.npc === 'lan' ? !this.lanFollow : relevant || o.npc !== 'kira';
           mk.scale.setScalar(relevant ? 1.6 + Math.sin(this.time * 5) * 0.2 : 1);
         }
         // NPCs turn to face EXE when near
         if (d < 10) o.mesh.rotation.y = Math.atan2(this.pos.x - o.pos.x, this.pos.z - o.pos.z);
       }
-      if ((o.kind === 'npc' || (o.kind === 'civilian' && !o.activated && o.mesh.visible) || (o.kind === 'gate' && o.mesh.visible) || (o.kind === 'ring_start' && !this.ringRun)) && d < nd) { nd = d; nearest = o; }
+      // A following Lan must not steal the prompt from citizens, gates or other people (his HUD card toggles him)
+      const outOfReach = o.npc === 'lan' && this.lanFollow;
+      if (!outOfReach && (o.kind === 'npc' || (o.kind === 'civilian' && !o.activated && o.mesh.visible) || (o.kind === 'gate' && o.mesh.visible) || (o.kind === 'ring_start' && !this.ringRun) || (o.kind === 'stand' && !this.delivery)) && d < nd) { nd = d; nearest = o; }
       if (o.kind === 'gate') {
         o.mesh.visible = this.sandbox || this.campaign.stage === S.VEIL;
         const gr = o.mesh.getObjectByName('gateRing');
@@ -2808,6 +3152,11 @@ export class Game3D {
         if (r) r.rotation.y += dt * 2;
       }
       if (o.kind === 'checkpoint') {
+        const cam = this.camera.position;
+        const vx = this.pos.x - cam.x;
+        const vz = this.pos.z - cam.z;
+        const along = Math.max(0, Math.min(0.85, ((o.pos.x - cam.x) * vx + (o.pos.z - cam.z) * vz) / (vx * vx + vz * vz || 1)));
+        o.mesh.visible = this.pos.y > 3 || Math.hypot(o.pos.x - cam.x - vx * along, o.pos.z - cam.z - vz * along) > 1.1;
         if (!o.activated && d < 4.5) {
           o.activated = true;
           this.paintCheckpoint(o);
@@ -3025,9 +3374,10 @@ export class Game3D {
     this.camera.position.copy(this.camPos);
     if (this.shakeT > 0) this.camera.position.add(V((Math.random() - 0.5) * this.shakeI, (Math.random() - 0.5) * this.shakeI, (Math.random() - 0.5) * this.shakeI));
     this.camera.lookAt(target);
-    const targetFov = this.flying || this.runT > 1.2 ? 68 : 60;
+    const flatSpd = Math.hypot(this.vel.x, this.vel.z);
+    const targetFov = this.diving ? 76 : this.flying ? 72 : flatSpd > 11.5 ? 68 : this.chargeTime > 0.25 ? 56 : 60;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
-      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4.6);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -3038,13 +3388,14 @@ export class Game3D {
     const wp = this.objectivePos();
     if (wp) m.push({ x: wp.x, z: wp.z, kind: 'objective' });
     for (const o of this.world.objects) {
-      if (o.kind === 'npc') m.push({ x: o.pos.x, z: o.pos.z, kind: 'npc', label: o.label });
+      if (o.kind === 'npc') { if (!(o.npc === 'lan' && this.lanFollow)) m.push({ x: o.pos.x, z: o.pos.z, kind: 'npc', label: o.label }); }
       else if (o.kind === 'checkpoint') m.push({ x: o.pos.x, z: o.pos.z, kind: 'checkpoint', id: o.id, label: o.label, active: o.activated });
       else if (o.kind === 'crystal' && !o.activated) m.push({ x: o.pos.x, z: o.pos.z, kind: 'crystal' });
       else if (o.kind === 'lore' && !o.activated && (this.scanT > 0 || o.pos.distanceTo(this.pos) < 45)) m.push({ x: o.pos.x, z: o.pos.z, kind: 'lore' });
       else if ((o.kind === 'sigil' || (o.kind === 'pylon' && this.campaign.stage === S.BLACKOUT)) && !o.activated) m.push({ x: o.pos.x, z: o.pos.z, kind: 'sigil' });
       else if (o.kind === 'civilian' && !o.activated && o.discovered) m.push({ x: o.pos.x, z: o.pos.z, kind: 'civilian' });
       else if (o.kind === 'ring_start') m.push({ x: o.pos.x, z: o.pos.z, kind: 'ring', label: 'Skyring Run' });
+      else if (o.kind === 'stand') m.push({ x: o.pos.x, z: o.pos.z, kind: 'ring', label: o.label });
     }
     if (this.breach) m.push({ x: this.breach.pos.x, z: this.breach.pos.z, kind: 'breach' });
     if (this.ringRun) { const r = this.world.rings[this.ringRun.idx]; if (r) m.push({ x: r.pos.x, z: r.pos.z, kind: 'objective' }); }
@@ -3069,8 +3420,12 @@ export class Game3D {
     q.push({ title: 'Trapped Citizens', detail: `Pulse Soul Perception to find rift cocoons, then free them (${c.civilians.length}/${civTotal})`, done: c.civilians.length >= civTotal });
     q.push({ title: 'Rift Breaches', detail: `Seal breaches as they open across Halcyon (${c.breachesCleared} sealed)`, done: false });
     q.push({ title: 'Skyring Run', detail: c.ringBest !== null ? `Best time: ${c.ringBest}s — can you beat it?` : 'Start at the beacon by the Plaza fountain (requires Flight)', done: c.ringBest !== null });
+    q.push({ title: 'Noodle Run', detail: c.noodleBest != null ? `Best delivery: ${c.noodleBest}% hot. Marisol’s stand, Harborlight Market` : 'Carry hot bowls to rooftops for Marisol at Harborlight Market', done: c.noodleBest != null });
     q.push({ title: 'Halcyon Lore', detail: `Recover lore tablets — some are on rooftops (${c.lore.length}/${loreTotal})`, done: c.lore.length >= loreTotal });
     q.push({ title: 'Aetherium Crystals', detail: `Collected ${c.crystals.length}/${crysTotal}`, done: c.crystals.length >= crysTotal });
+    q.push({ title: 'Twin Circuit', detail: this.twinIntro ? 'Lan’s lab is online. Talk to him to follow or wait.' : 'Visit Twin Circuit (southwest) — Lan’s operator lab', done: this.twinIntro });
+    q.push({ title: 'Harborlight Market', detail: 'South of the Plaza: stalls, lanterns, noodle stand, siege waves later', done: c.stage > S.SIEGE });
+    q.push({ title: 'Old Halcyon Rows', detail: 'West of Plaza: neon alleys. Restart pylons in Chapter 4', done: c.pylons.length >= 3 });
     return q;
   }
 
@@ -3080,9 +3435,10 @@ export class Game3D {
     const it = this.interactTarget;
     let interact: string | null = null;
     if (it) {
-      if (it.kind === 'npc') interact = it.npc === 'pike' ? 'Talk to Dr. Pike / Upgrades' : `Talk to ${it.label}`;
+      if (it.kind === 'npc') interact = it.npc === 'pike' ? 'Talk to Dr. Pike / Upgrades' : it.npc === 'lan' ? (this.lanFollow ? 'Ask Lan to wait' : 'Ask Lan to follow') : `Talk to ${it.label}`;
       else if (it.kind === 'civilian') interact = 'Free Trapped Citizen';
       else if (it.kind === 'ring_start') interact = 'Start Skyring Run';
+      else if (it.kind === 'stand') interact = 'Start Noodle Run';
       else if (it.kind === 'gate') interact = 'Enter the Seam';
     }
     this.cb.onHudUpdate({
@@ -3103,7 +3459,7 @@ export class Game3D {
       equippedSlots: [...this.equipped],
       cooldowns: { ...this.cooldowns },
       objective: this.objectiveText(),
-      levelTitle: this.sandbox ? 'VEIL SIMULATOR' : CHAPTERS[Math.min(this.campaign.stage, LAST_STAGE)].title,
+      levelTitle: this.delivery ? 'NOODLE RUN' : this.sandbox ? 'VEIL SIMULATOR' : CHAPTERS[Math.min(this.campaign.stage, LAST_STAGE)].title,
       levelSubtitle: districtAt(this.pos.x, this.pos.z),
       enemiesRemaining: this.enemies.filter((e) => !e.dead).length,
       boss: boss ? { ...BOSS_INFO[boss.kind], hp: Math.max(0, Math.ceil(boss.hp)), maxHp: boss.maxHp, phase: boss.phase, staggered: boss.stagger > 0, poise: boss.maxPoise ? boss.poise / boss.maxPoise : 1 } : null,
@@ -3125,11 +3481,122 @@ export class Game3D {
         shards: this.shards,
         unlocked: Array.from(this.unlocked),
         quests: this.buildQuests(),
+        delivery: this.delivery ? { stop: this.delivery.i + 1, total: this.delivery.stops.length, heat: this.delivery.heat, climb: Math.round(this.delivery.stops[this.delivery.i].y - this.pos.y) } : null,
         ringRun: this.ringRun ? { time: this.ringRun.time, ring: this.ringRun.idx, total: this.world.rings.length } : null,
         timeOfDay: this.inVeil ? '???' : this.sky.label,
         hint: this.hint,
+        companion: this.inVeil
+          ? null
+          : {
+              name: 'LAN HIKARI',
+              line: this.lanLine,
+              following: this.lanFollow,
+              alert: this.lanAlert,
+              syncReady: Math.max(0, Math.min(1, 1 - this.lanAI.syncCooldown / 22)),
+            },
+        threat: this.director.activeThreat
+          ? {
+              angleRad: this.director.activeThreat.angleRad,
+              urgency: this.director.activeThreat.urgency,
+              behind: this.director.activeThreat.behind,
+              kind: this.director.activeThreat.kind,
+            }
+          : null,
+        speedRatio: Math.min(1, Math.max(0, (Math.hypot(this.vel.x, this.vel.z) - 10) / 7 + (this.diving ? 0.6 : 0))),
       },
     });
+  }
+
+  /** Follow / wait. Bound to Lan's HUD card, the T key and, while he waits, the interact button. */
+  toggleCompanion() {
+    if (this.inVeil || this.dead) return;
+    this.lanFollow = !this.lanFollow;
+    this.lanAI.line = this.lanFollow ? 'Right behind you.' : 'I’ll hold this spot. Don’t be a hero without backup.';
+    this.lanLine = this.lanAI.line;
+    this.showToast(this.lanFollow ? 'LAN IS FOLLOWING' : 'LAN WILL WAIT HERE');
+    audioManager.playSfx('ui_click');
+    // The first time he rejoins, play the short scene about their past life
+    if (this.lanFollow && !this.lanStoryTold) {
+      this.lanStoryTold = true;
+      this.cb.onTriggerDialogue('lan_follow');
+    }
+  }
+
+  private updateCompanion(dt: number) {
+    const o = this.world.objects.find((w) => w.npc === 'lan');
+    const char = this.world.npcs.get('npc_lan');
+    if (!o || !char) return;
+    o.mesh.visible = !this.inVeil;
+    if (this.inVeil) {
+      if (this.lanSyncLine) this.lanSyncLine.visible = false;
+      return;
+    }
+
+    const res = this.lanAI.step({
+      dt,
+      time: this.time,
+      pos: o.pos,
+      playerPos: this.pos,
+      playerFacing: this.facing,
+      playerFloorY: this.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.5),
+      playerGrounded: this.grounded,
+      inDanger: this.danger > 0.35,
+      threat: this.director.activeThreat,
+      shieldedNearby: this.director.shieldedNearby,
+      staggeredBoss: this.director.staggeredBoss,
+      following: this.lanFollow,
+      camForwardX: this.camForward().x,
+      camForwardZ: this.camForward().z,
+      isSolid: (p) => this.pointInSolid(p),
+      groundAt: (x, z, ry) => this.groundAt(x, z, ry),
+    });
+
+    o.pos.copy(res.nextPos);
+    if (this.lanFollow) {
+      const gap = Math.hypot(o.pos.x - this.pos.x, o.pos.z - this.pos.z);
+      if (gap < 1.8 && Math.abs(o.pos.y - this.pos.y) < 2) {
+        const fwd = this.camForward();
+        const ux = gap > 0.05 ? (o.pos.x - this.pos.x) / gap : -fwd.z;
+        const uz = gap > 0.05 ? (o.pos.z - this.pos.z) / gap : fwd.x;
+        const nx = this.pos.x + ux * 1.8;
+        const nz = this.pos.z + uz * 1.8;
+        if (!this.pointInSolid(V(nx, o.pos.y + 0.85, nz))) o.pos.set(nx, o.pos.y, nz);
+      }
+    }
+    o.mesh.position.copy(o.pos);
+    o.mesh.rotation.y = res.nextYaw;
+    // If the camera swings so that he'd fill the frame, drop him out of view rather than block EXE
+    o.mesh.visible = !this.lanFollow || this.camera.position.distanceTo(o.pos.clone().add(V(0, 1.2, 0))) > 5.5;
+    this.lanLine = this.lanAI.line;
+    this.lanAlert = res.alert;
+    char.animate({ time: this.time, dt, move: res.moveNorm, tell: 0, strike: 0, talking: this.interactTarget?.npc === 'lan' || res.alert });
+
+    if (res.callout) this.showToast(`LAN: ${res.callout}`);
+    if (res.syncPing) {
+      this.supercharged = true;
+      this.lanSyncT = 0.85;
+      audioManager.playSfx('scan');
+      this.burst(this.chest(), 0x38bdf8, 12, 4.5);
+    }
+
+    // Crisp cyan PET telemetry link flash from Lan to EXE during Sync Ping
+    if (this.lanSyncT > 0) {
+      this.lanSyncT -= dt;
+      const pts = [o.pos.clone().add(V(0, 1.35, 0)), this.chest()];
+      if (!this.lanSyncLine) {
+        this.lanSyncLine = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })
+        );
+        this.scene.add(this.lanSyncLine);
+      } else {
+        this.lanSyncLine.geometry.setFromPoints(pts);
+        (this.lanSyncLine.material as THREE.LineBasicMaterial).opacity = Math.min(1, this.lanSyncT / 0.45);
+        this.lanSyncLine.visible = true;
+      }
+    } else if (this.lanSyncLine) {
+      this.lanSyncLine.visible = false;
+    }
   }
 }
 

@@ -1,70 +1,22 @@
 import * as THREE from 'three';
 import { CITIZEN_LOOKS } from './Characters';
+import { facadeMaterial } from './Facades';
+import { Sector, SectorBaker } from './Sectors';
 import { ball, blob, box as cube, cyl, INK, lathe, loft, PartBuilder, toonGradient, toonMat } from './ToonKit';
 
 export interface BuildingXf { x: number; z: number; w: number; d: number; h: number; color: THREE.Color }
 export interface Box2 { minX: number; maxX: number; minZ: number; maxZ: number; topY: number; bottomY?: number }
 type Quality = 'low' | 'medium' | 'high';
 
-export interface CityUniforms { uNight: { value: number }; uTime: { value: number } }
-
-/** World-space facade: window grid, lit rooms at night, shopfronts with striped awnings at street level. */
-function facadeMaterial(u: CityUniforms): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  m.onBeforeCompile = (s) => {
-    s.uniforms.uNight = u.uNight;
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBP; varying vec3 vBN; varying float vBH;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vBP = (instanceMatrix * vec4(position, 1.0)).xyz; vBN = normal; vBH = instanceMatrix[1][1];`);
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 vBP; varying vec3 vBN; varying float vBH; uniform float uNight;
-        float bh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        if (abs(vBN.y) < 0.5) {
-          float along = abs(vBN.x) > 0.5 ? vBP.z : vBP.x;
-          float dist = length(vViewPosition);
-          float detail = smoothstep(210.0, 90.0, dist);
-          vec2 cell = vec2(along / 1.9, (vBP.y - 0.9) / 2.7);
-          vec2 id = floor(cell); vec2 f = fract(cell);
-          float seed = floor(vBH * 13.0) + dot(vBN.xz, vec2(3.0, 7.0));
-          float r = bh(id + seed);
-          float street = step(vBP.y, 3.6);
-          float inX = step(0.14, f.x) * step(f.x, 0.86);
-          float win = inX * step(0.24, f.y) * step(f.y, 0.84) * (1.0 - street) * step(vBP.y, vBH - 1.2);
-          float frame = step(0.10, f.x) * step(f.x, 0.90) * step(0.19, f.y) * step(f.y, 0.89) * (1.0 - street) * step(vBP.y, vBH - 1.0);
-          vec3 glass = mix(vec3(0.10, 0.20, 0.42), vec3(0.42, 0.68, 0.92), smoothstep(0.2, 1.0, f.y + (f.x - 0.5) * 0.5));
-          glass = mix(glass, vec3(0.78, 0.92, 1.0), step(0.62, f.x + f.y * 0.55) * step(f.x + f.y * 0.55, 0.74) * 0.6);
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, (frame - win) * detail);
-          diffuseColor.rgb = mix(diffuseColor.rgb, glass, win * mix(0.35, 1.0, detail));
-          diffuseColor.rgb *= 1.0 - 0.13 * step(0.96, f.y) * (1.0 - street) * detail;
-          float lit = step(1.0 - (0.16 + 0.42 * uNight), r);
-          vec3 lamp = mix(vec3(1.0, 0.70, 0.32), vec3(0.50, 0.86, 1.0), step(0.72, bh(id * 1.7 + seed)));
-          totalEmissiveRadiance += lamp * lit * win * (0.12 + 0.85 * uNight);
-          // Shopfronts
-          float shop = floor(along / 5.7);
-          float sr = bh(vec2(shop, seed));
-          float sx = fract(along / 5.7);
-          float glassS = street * step(0.07, sx) * step(sx, 0.93) * step(0.45, vBP.y) * step(vBP.y, 2.55);
-          vec3 shopCol = 0.55 + 0.45 * cos(6.2831 * (sr + vec3(0.0, 0.33, 0.67)));
-          float awn = street * step(2.55, vBP.y) * step(vBP.y, 3.3) * step(0.03, sx) * step(sx, 0.97);
-          float stripe = step(0.5, fract(along * 0.9));
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(shopCol, vec3(0.96), stripe), awn);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.26, 0.42), glassS);
-          totalEmissiveRadiance += glassS * mix(vec3(1.0, 0.78, 0.45), shopCol, 0.35) * (0.14 + 0.62 * uNight) * step(0.2, sr);
-        }`);
-  };
-  return m;
-}
+export interface CityUniforms { uNight: { value: number }; uTime: { value: number }; uSky: { value: THREE.Color } }
 
 const SIGNS: Array<{ title: string; sub: string; bg: string; fg: string; accent: string }> = [
-  { title: 'HARBORLIGHT', sub: 'NOODLES 24H', bg: '#e2384d', fg: '#fff4d6', accent: '#ffc21a' },
-  { title: 'AETHER+', sub: 'POWER YOUR HOME', bg: '#0b57c9', fg: '#ffffff', accent: '#8fe8cb' },
-  { title: 'KIKO!', sub: 'STAR SODA', bg: '#ffb81c', fg: '#3a1466', accent: '#ff4fa3' },
-  { title: 'SKYLINE', sub: 'MAG-RAIL', bg: '#14264f', fg: '#7fe9ff', accent: '#ffffff' },
-  { title: 'CAPE?', sub: 'WHO IS THE BLUE PHANTOM', bg: '#2a1a66', fg: '#ffffff', accent: '#2f9bff' },
-  { title: 'GUS SAYS', sub: 'FEED THE BIRDS', bg: '#1fa58c', fg: '#ffffff', accent: '#ffe08a' },
+  { title: 'HARBORLIGHT', sub: 'NOODLES 24H · EXTRA SPICY', bg: '#e2384d', fg: '#fff4d6', accent: '#ffc21a' },
+  { title: 'AETHERGRID', sub: 'POWERING HALCYON CITY', bg: '#0b57c9', fg: '#ffffff', accent: '#8fe8cb' },
+  { title: 'TWIN CIRCUIT', sub: 'PET LAB · SOUTHWEST', bg: '#122040', fg: '#45aef0', accent: '#ff6e24' },
+  { title: 'SKYLINE', sub: 'MAG-RAIL OVERPASS', bg: '#14264f', fg: '#7fe9ff', accent: '#ffffff' },
+  { title: 'PROTECT.EXE', sub: 'WHO IS THE BLUE HERO?', bg: '#2a1a66', fg: '#ffffff', accent: '#2f9bff' },
+  { title: 'GUS SAYS', sub: 'ALWAYS BRING BREAD', bg: '#1fa58c', fg: '#ffffff', accent: '#ffe08a' },
 ];
 
 function signTexture(s: (typeof SIGNS)[number]): THREE.CanvasTexture {
@@ -96,7 +48,7 @@ function signTexture(s: (typeof SIGNS)[number]): THREE.CanvasTexture {
 }
 
 export function addBuildings(scene: THREE.Object3D, xf: BuildingXf[], colliders: Box2[], quality: Quality): CityUniforms {
-  const u: CityUniforms = { uNight: { value: 0.3 }, uTime: { value: 0 } };
+  const u: CityUniforms = { uNight: { value: 0.3 }, uTime: { value: 0 }, uSky: { value: new THREE.Color(0xffd9a8) } };
   const box = new THREE.BoxGeometry(1, 1, 1);
   const walls = new THREE.InstancedMesh(box, facadeMaterial(u), xf.length);
   const hull = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide }), xf.length);
@@ -187,25 +139,42 @@ export function addBuildings(scene: THREE.Object3D, xf: BuildingXf[], colliders:
   return u;
 }
 
-export function addTrees(scene: THREE.Object3D, spots: Array<[number, number]>, quality: Quality) {
+const lump = (r: number) => new THREE.IcosahedronGeometry(r, 1);
+
+export function addTrees(scene: THREE.Object3D, spots: Array<[number, number]>, quality: Quality): Sector[] {
   const tree = new PartBuilder()
     .add(cyl(0.2, 0.34, 2.4, 7), 0x7b4a2c, { p: [0, 1.2, 0] })
     .add(blob(1.55), 0x37b26c, { p: [0, 3.7, 0], s: [1, 0.9, 1] })
-    .add(blob(1.1), 0x4fcb7c, { p: [0.65, 4.6, 0.35] })
-    .add(blob(1.0), 0x2c9a5c, { p: [-0.75, 4.2, -0.35] })
-    .add(blob(0.8), 0x6ee094, { p: [-0.1, 5.35, 0] })
+    .add(lump(1.1), 0x4fcb7c, { p: [0.65, 4.6, 0.35] })
+    .add(lump(1.0), 0x2c9a5c, { p: [-0.75, 4.2, -0.35] })
+    .add(lump(0.8), 0x6ee094, { p: [-0.1, 5.35, 0] })
     .build(toonMat(), 0.06);
-  const m4 = new THREE.Matrix4();
-  tree.children.forEach((ch) => {
-    const src = ch as THREE.Mesh;
-    const im = new THREE.InstancedMesh(src.geometry, src.material as THREE.Material, spots.length);
-    spots.forEach(([x, z], i) => {
-      const s = 0.85 + ((i * 13) % 7) / 16;
-      im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 1.7, 0)), new THREE.Vector3(s, s, s)));
-    });
-    im.castShadow = src.castShadow && quality !== 'low';
-    scene.add(im);
+  const baker = new SectorBaker();
+  spots.forEach(([x, z], i) => {
+    const s = 0.85 + ((i * 13) % 7) / 16;
+    baker.add(tree, new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, i * 1.7, 0)), new THREE.Vector3(s, s, s)));
   });
+  return baker.build(scene, 260, quality !== 'low');
+}
+
+/** Blocks beyond the city limits, on the same street grid, so Halcyon runs to the horizon. Never reachable, so no colliders. */
+export function addDistantCity(scene: THREE.Object3D, u: CityUniforms, half: number, palette: number[]) {
+  let seed = 2027;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const list: Array<{ m: THREE.Matrix4; c: number }> = [];
+  for (let k = -7; k <= 20; k++) for (let l = -7; l <= 20; l++) {
+    const x = -198 + 34 * k + (rnd() - 0.5) * 5;
+    const z = -198 + 34 * l + (rnd() - 0.5) * 5;
+    const w = 15 + rnd() * 5;
+    const d = 15 + rnd() * 5;
+    if (Math.max(Math.abs(x) - w / 2, Math.abs(z) - d / 2) < half + 9 || Math.hypot(x, z) > 480 || rnd() < 0.08) continue;
+    const h = 13 + rnd() * rnd() * 58;
+    list.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, h / 2, z), new THREE.Quaternion(), new THREE.Vector3(w, h, d)), c: palette[Math.floor(rnd() * palette.length)] });
+  }
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), facadeMaterial(u), list.length);
+  const col = new THREE.Color();
+  list.forEach((b, i) => { im.setMatrixAt(i, b.m); im.setColorAt(i, col.setHex(b.c)); });
+  scene.add(im);
 }
 
 // ================= Moving city life =================
@@ -237,6 +206,8 @@ export class CityLife {
       .pair(() => cube(0.4, 0.14, 0.1), 0xff3a4a, { p: [0.45, 0.48, -2.28], glow: true, flat: true })
       .pair(() => cyl(0.42, 0.5, 0.16, 14), 0x4be3ff, { p: [0.7, -0.18, 1.2], glow: true, flat: true })
       .pair(() => cyl(0.42, 0.5, 0.16, 14), 0x4be3ff, { p: [0.7, -0.18, -1.3], glow: true, flat: true })
+      // Sleek rear thruster streaks for cinematic AAA night/sunset traffic flow
+      .pair(() => cube(0.16, 0.1, 4.6), 0xff4b66, { p: [0.45, 0.46, -4.6], glow: true, flat: true })
       .build(toonMat(), 0.05);
     const paint = [0xff5a4f, 0xffc21a, 0x3fc1ff, 0xf4f7ff, 0x8f7bff, 0x3ddc97];
     car.children.forEach((ch, k) => {
@@ -284,6 +255,7 @@ export class CityLife {
   }
 
   private walkMaterial<T extends THREE.Material>(m: T): T {
+    m.customProgramCacheKey = () => 'halcyon_walker_v2';
     m.onBeforeCompile = (s) => {
       s.uniforms.uTime = this.uTime;
       s.vertexShader = s.vertexShader

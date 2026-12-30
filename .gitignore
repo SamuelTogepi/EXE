@@ -12,6 +12,6 @@ dist-ssr
 .DS_Store
 Thumbs.db
 
-# Logs
+# Logs and test output
 *.log
-npm-debug.log*
+.qa

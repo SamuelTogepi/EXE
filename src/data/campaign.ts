@@ -60,6 +60,7 @@ export function createDefaultCampaign(): CampaignState {
     bossDefeated: false,
     breachesCleared: 0,
     ringBest: null,
+    noodleBest: null,
     pos: null,
   };
 }
@@ -102,10 +103,12 @@ export const CAMPAIGN_DIALOGUE: Record<string, DialogueSequence> = {
     id: 'ch1_intro',
     lines: [
       L('kira', 'Kira Vance', 'EXE, the Aethergrid just spiked across all of Halcyon. Something is tearing holes in Aether Plaza.'),
+      L('lan', 'Lan Hikari', 'And I’m already on comms. I can’t punch a Riftborn, but I can tell you when one’s winding up.'),
       L('exe', 'EXE', 'Already here. Purple goo-creatures, glowing eyes, terrible manners. Want me to say hi?', 'smirk'),
       L('pike', 'Dr. Orson Pike', 'Those are Riftborn! Seam residue given legs! Your Aetherium reads 88,888 — finite, my boy. We are NOT in Heaven.'),
+      L('lan', 'Lan Hikari', 'He’s the punch. I’m the map. Twin Circuit’s southwest if we need a reset — that’s my lab.'),
       L('exe', 'EXE', 'Noted. Punch first, budget second. Clear the Plaza, then we find who’s pulling the strings.', 'fierce'),
-      L('system', 'TIP', 'STRIKE (J) to punch, BLAST (K) to shoot, hold it for a beam. When a Riftborn winds up, DODGE (L) or guard with your CAPE (Shift). Strike in mid-air to slam. Hold JUMP against a wall to run up it.'),
+      L('system', 'TIP', 'STRIKE (J) to punch, BLAST (K) to shoot, hold it for a beam. When a Riftborn winds up, DODGE (L) or guard with your CAPE (Shift). Lan follows you — tap his card (or press T) to have him wait. Hold JUMP against a wall to run up it.'),
     ],
   },
   ch1_clear: {
@@ -343,6 +346,14 @@ export const CAMPAIGN_DIALOGUE: Record<string, DialogueSequence> = {
       L('pike', 'Dr. Orson Pike', 'The Skyring Run! Fly through all eight Aether rings in order before time runs out. For SCIENCE and Halcyon Shards!'),
     ],
   },
+  noodle_start: {
+    id: 'noodle_start',
+    lines: [
+      L('civilian', 'Marisol, noodle stand', 'Three bowls, three rooftops. The lift’s been dead since the breach and my customers are very, very hungry.'),
+      L('exe', 'EXE', 'I close holes in reality for a living.', 'neutral'),
+      L('civilian', 'Marisol, noodle stand', 'Then stairs won’t scare you. Hold JUMP and run up the wall. Go, go, it’s getting cold!'),
+    ],
+  },
   ring_locked: {
     id: 'ring_locked',
     lines: [L('pike', 'Dr. Orson Pike', 'The Skyring Run needs Flight, my boy! Come back once the Rows have power.')],
@@ -351,40 +362,90 @@ export const CAMPAIGN_DIALOGUE: Record<string, DialogueSequence> = {
     id: 'epilogue_tip',
     lines: [L('system', 'EPILOGUE', 'Halcyon City is yours to explore. Rescue the remaining civilians, close Rift Breaches, beat your Ring Run time, and spend Shards on upgrades with Dr. Pike.')],
   },
+  lan_follow: {
+    id: 'lan_follow',
+    lines: [
+      L('lan', 'Lan Hikari', 'Okay, I’m on your six. I can’t throw a punch — never could, not even when you were Hub.'),
+      L('exe', 'EXE', 'You remember that?', 'hurt'),
+      L('lan', 'Lan Hikari', 'Pieces. Twin brother. Same face, different job. You got the powers. I got the PET and the bad jokes.'),
+      L('exe', 'EXE', 'Stay close. If something looks at you funny, I delete it.', 'fierce'),
+    ],
+  },
+  lan_stay: {
+    id: 'lan_stay',
+    lines: [
+      L('lan', 'Lan Hikari', 'I’ll hold here. You go be the superhero. Radio if you need a read on a wind-up.'),
+      L('exe', 'EXE', 'Don’t wander. Halcyon’s rude today.', 'smirk'),
+    ],
+  },
+  lan_twin: {
+    id: 'lan_twin',
+    lines: [
+      L('lan', 'Lan Hikari', 'Welcome to Twin Circuit. Left ring’s you. Right ring’s me. The PET in the middle still thinks your name is Hub.'),
+      L('exe', 'EXE', 'Hub Hikari. Past life, twin brother, operator… pick one.', 'neutral'),
+      L('lan', 'Lan Hikari', 'All of them, probably. I’m the powerless one. That’s not a complaint. Someone has to yell “behind you.”'),
+      L('pike', 'Dr. Orson Pike', 'Fascinating! A linked operator-Navi pair across a Seam reincarnation! I need a paper! And a sandwich!'),
+    ],
+  },
   sandbox_intro: {
     id: 'sandbox_intro',
     lines: [
       L('pike', 'Dr. Orson Pike', 'Welcome to the Veil Simulator — a full copy of Halcyon City with every power unlocked and Riftborn that respawn!'),
+      L('lan', 'Lan Hikari', 'I’m coming too. Powerless, remember. I’ll still yell if something’s behind you.'),
       L('exe', 'EXE', 'And a Heaven Condition switch at the top. Infinite Aetherium. Let’s break some physics.', 'smirk'),
     ],
   },
 };
 
-export const CIVILIAN_LINES: string[] = [
-  'My coffee cart started brewing tea backwards. Then the bubble ate me. Thanks, cape guy!',
-  'I filmed you punching a Riftborn into orbit. Fifty thousand views. You’re welcome.',
-  'Is this… is this real? I was in that thing for two days. Tell Kira the night-shift crew is okay.',
-  'My kid’s gonna lose it. EXE saved her mom. Can I get a selfie? No? Totally fair.',
-  'The Seam whispers in there, you know. It said your name. Like it missed you.',
-  'I run the noodle stand on Harborlight. Free bowl for life. Even the spicy one.',
+/** Twelve trapped citizens, each with a name and their own thank-you. Order matches civ_0 … civ_11 in the world. */
+export const CITIZENS: Array<[name: string, line: string]> = [
+  ['Ines, coffee cart', 'My coffee cart started brewing tea backwards. Then the bubble ate me. Thanks, cape guy!'],
+  ['Theo, busker', 'I filmed you punching a Riftborn into orbit. Fifty thousand views. You’re welcome.'],
+  ['Dain, night-shift medic', 'Is this… is this real? I was in that thing for two days. Tell Kira the night-shift crew is okay.'],
+  ['Sana, architect', 'My kid’s gonna lose it. EXE saved her mom. Can I get a selfie? No? Totally fair.'],
+  ['Wren, librarian', 'The Seam whispers in there, you know. It said your name. Like it missed you.'],
+  ['Marisol, noodle stand', 'I run the noodle stand on Harborlight. Free bowl for life. Even the spicy one.'],
+  ['Pallavi, florist', 'The pigeons organised a watch rota while I was stuck. Gus runs a tight ship. Coo.'],
+  ['Mr. Brandt, teacher', 'I was grading exams in there. Gave the Seam a C-minus for penmanship.'],
+  ['June, student', 'I could hear your friend on the radio the whole time. He never stopped talking. It really helped.'],
+  ['Kofi, courier', 'Saw the whole fight through the goo. Ten out of ten. Would get cocooned again. …Kidding! Please no.'],
+  ['Okafor, tram driver', 'My tram’s still running its route with nobody aboard. Halcyon’s finest ghost service.'],
+  ['Lucía, dance teacher', 'You fight like my grandma dances: fast, loud, and impossible to look away from.'],
 ];
 
-CIVILIAN_LINES.forEach((line, i) => {
+CITIZENS.forEach(([name, line], i) => {
   CAMPAIGN_DIALOGUE[`civ_${i}`] = {
     id: `civ_${i}`,
     lines: [
-      { speaker: 'civilian', name: 'Halcyon Citizen', text: line },
-      { speaker: 'exe', name: 'EXE', text: i % 2 === 0 ? 'Stay safe. Head for the Plaza — it’s clear now.' : 'Go on, get home. I’ve got this.', expression: 'smirk' },
+      { speaker: 'civilian', name, text: line },
+      { speaker: 'exe', name: 'EXE', text: ['Stay safe. Head for the Plaza, it’s clear now.', 'Go on, get home. I’ve got this.', 'Breathe. Plaza’s that way. Run, don’t walk.'][i % 3], expression: 'smirk' },
     ],
   };
 });
 
 // ---------------- EXE combat barks (personality: confident, sarcastic, never cruel to civilians) ----------------
 export const EXE_BARKS = {
-  kill: ['Next.', 'That all you got?', 'Sit. Stay.', 'Riftborn, meet pavement.', 'Too slow.', 'Halcyon says no.', 'Was that supposed to hurt?', 'Damn, these things are ugly.'],
-  combo: ['Now we’re cooking.', 'Keep ’em coming!', 'Cape’s warmed up.', 'Oh, I’m just getting started.'],
-  lowHp: ['Okay. Ow. Noted.', 'Regroup, idiot. Regroup.', 'Not like this — come on, Regeneration…', 'Cape, a little help?'],
-  synergy: ['Textbook.', 'Did everyone see that? Kira, tell me you saw that.', 'Fire, ice, chains — pick a lane? Nah.'],
-  breach: ['Another hole in my city. Great.', 'Who keeps leaving the Seam open?!'],
+  kill: ['Next.', 'That all you got?', 'Sit. Stay.', 'Riftborn, meet pavement.', 'Too slow.', 'Halcyon says no.', 'Was that supposed to hurt?', 'Damn, these things are ugly.', 'Cape sends its regards.', 'Recycled.'],
+  combo: ['Now we’re cooking.', 'Keep ’em coming!', 'Cape’s warmed up.', 'Oh, I’m just getting started.', 'This is the fun part.'],
+  lowHp: ['Okay. Ow. Noted.', 'Regroup, idiot. Regroup.', 'Not like this. Come on, Regeneration…', 'Cape, a little help?'],
+  synergy: ['Textbook.', 'Did everyone see that? Kira, tell me you saw that.', 'Fire, ice, chains. Pick a lane? Nah.', 'Physics called. It surrenders.'],
+  breach: ['Another hole in my city. Great.', 'Who keeps leaving the Seam open?!', 'I’m going in loud.'],
   rescue: ['Got you. You’re okay.', 'Out you come. Easy.'],
+  victory: ['Halcyon one, apocalypse nil.', 'And stay stitched.', 'Somebody mop up the goo.'],
 };
+
+// ---------------- Boss lines, spoken mid-fight between attacks ----------------
+export const BOSS_TAUNTS: Record<string, string[]> = {
+  corvus_boss: [
+    'CORVUS: “Eight years I held this sky. You’ve held it for eight minutes.”',
+    'CORVUS: “You fight like nobody ever taught you to fall.”',
+    'CORVUS: “Again. Faster. The city won’t wait for you.”',
+  ],
+  drum_boss: ['KIRA: “It’s keeping time for the whole siege. Break its rhythm!”', 'KIRA: “It rests after the long charge. That’s your opening!”'],
+  null_boss: ['NULL: “I know this combo. I was there when you learned it.”', 'NULL: “You are tired. I am what tired becomes.”', 'NULL: “Tell me what you are for, once he stops needing you.”'],
+  vex_boss: ['VEX: “You are feedback in a finished chord!”', 'VEX: “Do you know how quiet it was, before you?”', 'VEX: “Tempo! You are dragging the whole city off the beat!”'],
+};
+
+export const BREACH_NAMES = ['Static Bloom', 'Glass Howl', 'Ink Tide', 'Choir Fracture', 'Violet Undertow', 'Hollow Bell', 'Ashen Waltz', 'Neon Maw', 'Quiet Sever', 'Copper Rain'];
+
+export const RING_RUN_QUIPS = ['PIKE: “Eight rings! Try not to redecorate any rooftops!”', 'KIRA: “Grid’s watching. Make it boring for them. Fast and boring.”', 'PIKE: “I have wagered a sandwich on you! No pressure!”'];

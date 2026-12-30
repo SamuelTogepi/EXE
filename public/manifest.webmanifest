@@ -1,7 +1,7 @@
 {
   "name": "EXE — Veilbreaker",
   "short_name": "EXE",
-  "description": "Original 3D open-world supernatural superhero action-adventure starring EXE. Built for the 10.5-inch iPad Pro.",
+  "description": "EXE Veilbreaker v0.0.2 — AAA-crafted 3D open-world superhero action-adventure starring EXE and Lan Hikari, tuned for the M1 12.9-inch iPad Pro.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

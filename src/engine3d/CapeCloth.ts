@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toonGradient } from './ToonKit';
+import { applyRimLight, toonGradient } from './ToonKit';
 
 export type CapeMode = 'cloth' | 'guard' | 'lash';
 
@@ -25,48 +25,67 @@ export interface CapeInput {
   wind?: THREE.Vector3;
 }
 
-const COLS = 17;
-const ROWS = 15;
-const PHI0 = 1.52; // just behind each arm
+const COLS = 21;
+const ROWS = 19;
+const PHI0 = 1.48; // just behind each arm for majestic wrap
 const PHI1 = Math.PI * 2 - PHI0;
-const TOP_Y = 0.47; // relative to the torso bone (hips)
-const RX = 0.285;
-const RZ = 0.2;
-const LENGTH = 1.86; // longer than shoulder height, so the hem pools on the ground
+const TOP_Y = 0.48; // relative to the torso bone (hips)
+const RX = 0.3;
+const RZ = 0.205;
+const LENGTH = 1.94; // floor-pooling regal length matching the anime reference
 
 function capeTexture(base: string, dark: string, light: string, ink: string): THREE.CanvasTexture {
+  const S = 1024;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = S;
+  c.height = S;
   const g = c.getContext('2d')!;
-  g.fillStyle = base;
-  g.fillRect(0, 0, 512, 512);
-  // Tapered fold shapes that widen toward the hem, as painted in the reference art
-  const fold = (x: number, top: number, w: number, lean: number, col: string) => {
+  const grad = g.createLinearGradient(0, 0, 0, S);
+  grad.addColorStop(0, base);
+  grad.addColorStop(0.75, base);
+  grad.addColorStop(1, dark);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+  // Crisp anime sculpted vertical drapery folds that widen dramatically toward the hem
+  const fold = (x: number, top: number, w: number, lean: number, col: string, alpha = 1) => {
+    g.save();
+    g.globalAlpha = alpha;
     g.fillStyle = col;
     g.beginPath();
     g.moveTo(x, top);
-    g.quadraticCurveTo(x + lean * 0.4 - w * 0.2, (top + 512) / 2, x + lean - w, 512);
-    g.lineTo(x + lean + w, 512);
-    g.quadraticCurveTo(x + lean * 0.4 + w * 0.35, (top + 512) / 2, x, top);
+    g.quadraticCurveTo(x + lean * 0.4 - w * 0.25, (top + S) / 2, x + lean - w, S);
+    g.lineTo(x + lean + w, S);
+    g.quadraticCurveTo(x + lean * 0.4 + w * 0.38, (top + S) / 2, x, top);
     g.fill();
+    g.restore();
   };
-  fold(64, 40, 20, -16, dark);
-  fold(142, 90, 26, -10, dark);
-  fold(228, 20, 22, -4, dark);
-  fold(300, 120, 28, 6, dark);
-  fold(382, 60, 24, 12, dark);
-  fold(456, 100, 18, 18, dark);
-  fold(100, 200, 9, -12, light);
-  fold(188, 150, 10, -6, light);
-  fold(340, 180, 11, 8, light);
-  fold(420, 220, 9, 14, light);
+  fold(96, 50, 48, -36, dark, 0.92);
+  fold(228, 120, 62, -24, dark, 0.95);
+  fold(368, 25, 56, -12, dark, 0.9);
+  fold(512, 70, 68, 0, dark, 0.94);
+  fold(656, 40, 56, 12, dark, 0.9);
+  fold(794, 130, 62, 24, dark, 0.95);
+  fold(928, 60, 48, 36, dark, 0.92);
+  // Secondary inner cel creases
+  fold(160, 260, 18, -28, ink, 0.45);
+  fold(300, 220, 16, -16, ink, 0.42);
+  fold(440, 300, 14, -6, ink, 0.38);
+  fold(584, 300, 14, 6, ink, 0.38);
+  fold(724, 220, 16, 16, ink, 0.42);
+  fold(864, 260, 18, 28, ink, 0.45);
+  // Painterly ridge highlights caught by sky light
+  fold(190, 180, 24, -22, light, 0.78);
+  fold(340, 140, 22, -10, light, 0.72);
+  fold(482, 200, 20, -2, light, 0.7);
+  fold(680, 170, 22, 10, light, 0.74);
+  fold(832, 210, 24, 22, light, 0.78);
+  // Crisp anime ink trim border
   g.strokeStyle = ink;
-  g.lineWidth = 9;
-  g.strokeRect(0, -20, 512, 530);
+  g.lineWidth = 18;
+  g.strokeRect(0, -32, S, S + 24);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -88,8 +107,8 @@ export class CapeCloth {
 
   constructor(outer: [string, string, string, string], lining: [string, string, string, string]) {
     this.geo = new THREE.PlaneGeometry(1, 1, COLS - 1, ROWS - 1);
-    this.outer = new THREE.MeshToonMaterial({ map: capeTexture(...outer), gradientMap: toonGradient(), side: THREE.DoubleSide });
-    this.inner = new THREE.MeshToonMaterial({ map: capeTexture(...lining), gradientMap: toonGradient(), side: THREE.FrontSide });
+    this.outer = applyRimLight(new THREE.MeshToonMaterial({ map: capeTexture(...outer), gradientMap: toonGradient(), side: THREE.DoubleSide }), 0x8be4ff, 0.46, 2.5);
+    this.inner = applyRimLight(new THREE.MeshToonMaterial({ map: capeTexture(...lining), gradientMap: toonGradient(), side: THREE.FrontSide }), 0x5ab2ff, 0.25, 3.0);
     // The grid runs left arm -> back -> right arm, so its front face points outward.
     this.outer.side = THREE.FrontSide;
     this.inner.side = THREE.BackSide;
@@ -110,7 +129,7 @@ export class CapeCloth {
     }
   }
 
-  private flare(t: number) { return 1 + 2.1 * t; }
+  private flare(t: number) { return 1 + 2.38 * t; }
 
   /** Drop the cloth straight down from the shoulders (spawn, fast travel). */
   private settle(torso: THREE.Matrix4, floorY: number) {

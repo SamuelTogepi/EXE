@@ -3,7 +3,7 @@ import { renderPortraits } from '../engine3d/TitleScene';
 import { Expression, SpeakerId } from '../types/game';
 
 const BORDER: Record<SpeakerId, string> = {
-  exe: '#38bdf8', kira: '#34d399', pike: '#fbbf24', vex: '#e879f9', corvus: '#ef4444', civilian: '#fdba74', gus: '#94a3b8', null: '#c026d3', system: '#64748b',
+  exe: '#38bdf8', kira: '#34d399', pike: '#fbbf24', vex: '#e879f9', corvus: '#ef4444', civilian: '#fdba74', gus: '#94a3b8', null: '#c026d3', system: '#64748b', lan: '#fb923c',
 };
 let portraits: Map<string, string> | null = null;
 const waiting = new Set<() => void>();
@@ -179,6 +179,39 @@ export const CharacterPortrait: React.FC<Props> = ({
         <circle cx="34" cy="42" r="2" fill="#1f2937" />
         <circle cx="46" cy="42" r="2" fill="#1f2937" />
         <path d="M35 50 Q40 54 45 50" stroke="#7c3e20" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (speaker === 'lan') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 80 80" className={`rounded-xl border-2 border-orange-400 bg-gradient-to-br from-[#2a1208] to-[#b44312] shrink-0 ${className}`}>
+        {/* White sleeves & dark backpack straps over quilted orange vest */}
+        <path d="M8 80 L16 58 L28 58 L24 80 Z" fill="#f4f7fc" />
+        <path d="M72 80 L64 58 L52 58 L56 80 Z" fill="#f4f7fc" />
+        <path d="M20 80 L25 56 L55 56 L60 80 Z" fill="#ff6e24" />
+        <line x1="23" y1="64" x2="57" y2="64" stroke="#d94e14" strokeWidth="2" />
+        <line x1="21" y1="72" x2="59" y2="72" stroke="#d94e14" strokeWidth="2" />
+        <line x1="40" y1="56" x2="40" y2="80" stroke="#1f2937" strokeWidth="2" />
+        <rect x="26" y="55" width="5" height="25" fill="#1e2430" />
+        <rect x="49" y="55" width="5" height="25" fill="#1e2430" />
+        {/* Chestnut spiky asymmetrical anime hair */}
+        <path d="M22 36 L14 26 L26 24 L27 10 L38 20 L52 10 L50 22 L66 18 L57 30 L64 34 L56 39 Z" fill="#62301a" />
+        {/* Youthful face */}
+        <ellipse cx="40" cy="43" rx="14.5" ry="15.5" fill="#f4be96" />
+        {/* Sky-blue headband + PET emblem */}
+        <path d="M22 30 Q40 26 58 30 L57 39 Q40 35 23 39 Z" fill="#45aef0" stroke="#144e8c" strokeWidth="1.2" />
+        <circle cx="40" cy="33" r="6" fill="#ffc21a" stroke="#1a0808" strokeWidth="1.2" />
+        <circle cx="40" cy="33" r="4" fill="#e5202c" />
+        <line x1="36.8" y1="30.5" x2="43.2" y2="35.5" stroke="#160608" strokeWidth="1.4" />
+        {/* Big brown anime eyes */}
+        <ellipse cx="33.5" cy="44" rx="3.2" ry="4.5" fill="#ffffff" />
+        <ellipse cx="46.5" cy="44" rx="3.2" ry="4.5" fill="#ffffff" />
+        <ellipse cx="33.8" cy="44.3" rx="2.2" ry="3.6" fill="#5c2d16" />
+        <ellipse cx="46.2" cy="44.3" rx="2.2" ry="3.6" fill="#5c2d16" />
+        <circle cx="34.5" cy="42.8" r="1.1" fill="#ffffff" />
+        <circle cx="47.0" cy="42.8" r="1.1" fill="#ffffff" />
+        <path d="M35 52 Q40 55.5 45 52" stroke="#5a2416" strokeWidth="1.8" fill="none" strokeLinecap="round" />
       </svg>
     );
   }

@@ -28,6 +28,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
     civilian: 'border-orange-300 text-orange-200',
     gus: 'border-stone-400 text-stone-300',
     null: 'border-fuchsia-600 text-fuchsia-300',
+    lan: 'border-orange-400 text-orange-300',
   };
 
   return (

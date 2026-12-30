@@ -48,7 +48,7 @@ export interface PowerDefinition {
 
 export type Expression = 'neutral' | 'smirk' | 'fierce' | 'hurt';
 
-export type SpeakerId = 'exe' | 'kira' | 'pike' | 'vex' | 'system' | 'corvus' | 'civilian' | 'gus' | 'null';
+export type SpeakerId = 'exe' | 'kira' | 'pike' | 'vex' | 'system' | 'corvus' | 'civilian' | 'gus' | 'null' | 'lan';
 
 export interface DialogueLine {
   speaker: SpeakerId;
@@ -165,6 +165,8 @@ export interface CampaignState {
   bossDefeated: boolean;
   breachesCleared: number;
   ringBest: number | null;
+  /** Best Noodle Run, average heat in percent. Missing in older saves. */
+  noodleBest?: number | null;
   pos: [number, number, number] | null;
 }
 
@@ -212,8 +214,12 @@ export interface WorldHud {
   unlocked: ActivePowerId[];
   quests: QuestEntry[];
   ringRun: { time: number; ring: number; total: number } | null;
+  delivery?: { stop: number; total: number; heat: number; climb: number } | null;
   timeOfDay: string;
   hint: 'move' | 'strike' | 'blast' | 'dodge' | 'guard' | 'wall' | null;
+  companion: { name: string; line: string; following: boolean; alert?: boolean; syncReady?: number } | null;
+  threat?: { angleRad: number; urgency: number; behind: boolean; kind: string } | null;
+  speedRatio?: number;
 }
 
 export interface HudSnapshot {

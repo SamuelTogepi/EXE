@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import { Character, makeCharacter } from './Characters';
-import { addBuildings, addTrees, BuildingXf, CityUniforms } from './CityVisuals';
-import { dressPlaza, dressRelay, dressSkyway, dressSpire } from './Landmarks';
-import { cyl, PartBuilder, toonGradient, toonMat } from './ToonKit';
+import { addBuildings, addDistantCity, addTrees, BuildingXf, CityUniforms } from './CityVisuals';
+import { makeFenceMaterial, makePlasmaMaterial, poolGeometry } from './EnergyMaterials';
+import { addFacadeDetails } from './Facades';
+import { GroundUniforms, makeGroundMaterial } from './GroundMaterial';
+import { Sector, SectorBaker } from './Sectors';
+import { addStreetProps, StreetLights } from './StreetProps';
+import { dressHarbor, dressPlaza, dressRelay, dressRows, dressSkyway, dressSpire, dressTwinCircuit } from './Landmarks';
+import { cone, cyl, lathe, PartBuilder, ring, toonGradient, toonMat } from './ToonKit';
 
 export interface Collider {
   minX: number;
@@ -13,10 +18,10 @@ export interface Collider {
   bottomY?: number;
 }
 
-export type NpcId = 'kira' | 'pike' | 'gus';
+export type NpcId = 'kira' | 'pike' | 'gus' | 'lan';
 
 export interface WorldObject {
-  kind: 'crystal' | 'orb' | 'lore' | 'sigil' | 'anchor' | 'checkpoint' | 'plasma' | 'civilian' | 'npc' | 'ring_start' | 'pylon' | 'gate';
+  kind: 'crystal' | 'orb' | 'lore' | 'sigil' | 'anchor' | 'checkpoint' | 'plasma' | 'civilian' | 'npc' | 'ring_start' | 'pylon' | 'gate' | 'stand';
   id: string;
   pos: THREE.Vector3;
   mesh: THREE.Object3D;
@@ -46,6 +51,12 @@ export interface WorldData {
   bounds: number;
   lampMat: THREE.MeshStandardMaterial;
   city: CityUniforms;
+  ground: GroundUniforms;
+  streetLights: StreetLights;
+  sectors: Sector[];
+  /** Clear rooftop centres within reach of Harborlight, for deliveries. */
+  rooftops: THREE.Vector3[];
+  dropPad: THREE.Group;
   npcs: Map<string, Character>;
 }
 
@@ -58,75 +69,12 @@ function std(color: number, opts: { emissive?: number; emissiveIntensity?: numbe
   return new THREE.MeshToonMaterial({ color, gradientMap: toonGradient(), emissive: opts.emissive ?? 0x000000, emissiveIntensity: opts.emissiveIntensity ?? 1 });
 }
 
-function makeGroundTexture(): THREE.CanvasTexture {
-  const S = 1024;
-  const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const g = c.getContext('2d')!;
-  // Sidewalk / block base
-  g.fillStyle = '#8d9abb';
-  g.fillRect(0, 0, S, S);
-  // Subtle paving grid
-  g.strokeStyle = 'rgba(40,52,92,0.22)';
-  g.lineWidth = 1;
-  for (let i = 0; i < S; i += 16) {
-    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, S); g.stroke();
-    g.beginPath(); g.moveTo(0, i); g.lineTo(S, i); g.stroke();
-  }
-  const half = 23;
-  const centers = [0, 256, 512, 768, 1024];
-  // Asphalt roads
-  g.fillStyle = '#3d4866';
-  for (const cpos of centers) {
-    g.fillRect(cpos - half, 0, half * 2, S);
-    g.fillRect(0, cpos - half, S, half * 2);
-  }
-  // Curbs
-  g.fillStyle = '#dfe7f7';
-  for (const cpos of centers) {
-    g.fillRect(cpos - half - 2, 0, 2, S);
-    g.fillRect(cpos + half, 0, 2, S);
-    g.fillRect(0, cpos - half - 2, S, 2);
-    g.fillRect(0, cpos + half, S, 2);
-  }
-  // Glowing Aethergrid dashed centerlines
-  g.strokeStyle = '#4fd6ff';
-  g.lineWidth = 3;
-  g.setLineDash([22, 18]);
-  for (const cpos of centers) {
-    g.beginPath(); g.moveTo(cpos, 0); g.lineTo(cpos, S); g.stroke();
-    g.beginPath(); g.moveTo(0, cpos); g.lineTo(S, cpos); g.stroke();
-  }
-  g.setLineDash([]);
-  // Crosswalk stripes + intersection pads
-  for (const cx of centers) {
-    for (const cy of centers) {
-      g.fillStyle = '#3d4866';
-      g.fillRect(cx - half, cy - half, half * 2, half * 2);
-      g.fillStyle = 'rgba(244,248,255,0.85)';
-      for (let s = -half + 4; s < half - 2; s += 8) {
-        g.fillRect(cx + s, cy - half - 14, 4, 10);
-        g.fillRect(cx + s, cy + half + 4, 4, 10);
-        g.fillRect(cx - half - 14, cy + s, 10, 4);
-        g.fillRect(cx + half + 4, cy + s, 10, 4);
-      }
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  const R = 540 / 136; // one texture tile = 4 city blocks (136 units)
-  tex.repeat.set(R, R);
-  tex.offset.set(-21 / 136, -9 / 136); // align texture roads with ROADS centerlines
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
 const RESERVED_RECTS: Rect[] = [
   { minX: -100, maxX: 100, minZ: -182, maxZ: -114 }, // Skyway Overpass
   { minX: 98, maxX: 205, minZ: -62, maxZ: 62 }, // Sunken Relay
+  { minX: -9, maxX: 55, minZ: 93, maxZ: 157 }, // Harborlight Market deck
+  { minX: -108, maxX: -84, minZ: 96, maxZ: 120 }, // Twin Circuit
 ];
 const RESERVED_CIRCLES: Array<[number, number, number]> = [
   [0, 0, 36], // Aether Plaza
@@ -156,26 +104,31 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
   };
 
   // ---------- Ground ----------
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(540, 540),
-    new THREE.MeshLambertMaterial({ map: makeGroundTexture() })
-  );
+  const { material: groundMat, uniforms: groundUniforms } = makeGroundMaterial(quality);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1040, 1040), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // Border walls (energy fence)
-  const wallMat = std(0x0e2a4d, { emissive: 0x0a3a66, emissiveIntensity: 0.8 });
-  const mkWall = (x: number, z: number, w: number, d: number) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 8, d), wallMat);
-    m.position.set(x, 4, z);
-    scene.add(m);
-  };
+  // City limits: an energy fence strung between pylons
   const B = WORLD_HALF;
-  mkWall(0, -B - 3, B * 2 + 12, 2);
-  mkWall(0, B + 3, B * 2 + 12, 2);
-  mkWall(-B - 3, 0, 2, B * 2 + 12);
-  mkWall(B + 3, 0, 2, B * 2 + 12);
+  const fenceMat = makeFenceMaterial();
+  const fenceBaker = new SectorBaker(120);
+  const fencePost = new PartBuilder().add(new THREE.BoxGeometry(1.1, 9.4, 1.1), 0x33406a, { p: [0, 4.7, 0] }).add(new THREE.BoxGeometry(1.7, 0.7, 1.7), 0x4a5a8a, { p: [0, 0.35, 0] }).add(new THREE.BoxGeometry(1.5, 0.5, 1.5), 0xffc21a, { p: [0, 9.6, 0] })
+    .add(new THREE.OctahedronGeometry(0.62), 0x7defff, { p: [0, 10.7, 0], s: [1, 1.5, 1], glow: true }).pair(() => new THREE.BoxGeometry(0.06, 7.6, 0.24), 0x5fe4ff, { p: [0.56, 4.7, 0], glow: true, flat: true }).build(toonMat(), 0.05);
+  for (const [x, z, ry] of [[0, -B - 3, 0], [0, B + 3, 0], [-B - 3, 0, Math.PI / 2], [B + 3, 0, Math.PI / 2]] as Array<[number, number, number]>) {
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(B * 2 + 8, 16), fenceMat);
+    field.position.set(x, 8, z);
+    field.rotation.y = ry;
+    field.renderOrder = 3;
+    scene.add(field);
+    for (let i = 0; i <= 18; i++) {
+      const s = -B - 3 + (i / 18) * (B * 2 + 6);
+      if (ry && (i === 0 || i === 18)) continue; // corners are shared
+      fenceBaker.add(fencePost, new THREE.Matrix4().makeTranslation(ry ? x : s, 0, ry ? s : z));
+    }
+  }
+  const fenceSectors = fenceBaker.build(scene, 260, false);
 
   // ---------- Buildings (instanced) ----------
   const buildingXf: BuildingXf[] = [];
@@ -207,6 +160,8 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const city = addBuildings(scene, buildingXf, colliders, quality);
+  const { shopfronts, sectors: facadeSectors } = addFacadeDetails(scene, buildingXf, quality);
+  if (quality !== 'low') addDistantCity(scene, city, WORLD_HALF, palette);
 
   // ---------- Parks ----------
   const grassMat = std(0x63c178);
@@ -223,7 +178,7 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     treeSpots.push([Math.cos(a) * 27, Math.sin(a) * 27]);
   }
   treeSpots.forEach(([x, z]) => colliders.push({ minX: x - 0.4, maxX: x + 0.4, minZ: z - 0.4, maxZ: z + 0.4, topY: 2.4 }));
-  addTrees(scene, treeSpots, quality);
+  const treeSectors = addTrees(scene, treeSpots, quality);
 
   // ---------- Street lamps (at intersections) ----------
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 1.2 });
@@ -235,15 +190,6 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     if (rectBlocked({ minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5 })) return;
     lampSpots.push([x, z]);
   }));
-  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.14, 5.4, 6), std(0x5d6c98), lampSpots.length);
-  const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 8, 8), lampMat, lampSpots.length);
-  lampSpots.forEach(([x, z], i) => {
-    m4.compose(new THREE.Vector3(x, 2.7, z), q, new THREE.Vector3(1, 1, 1));
-    poles.setMatrixAt(i, m4);
-    m4.compose(new THREE.Vector3(x, 5.5, z), q, new THREE.Vector3(1, 1, 1));
-    heads.setMatrixAt(i, m4);
-  });
-  scene.add(poles, heads);
 
   // ---------- Fracture Spire ----------
   const spireGroup = new THREE.Group();
@@ -260,15 +206,9 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
   spireCrystal.position.y = 57;
   spireCrystal.name = 'spireCrystal';
   spireGroup.add(spireCrystal);
-  const segMat = std(0x6a3cc0, { emissive: 0x160828 });
   for (let i = 0; i < 16; i++) {
     if (i % 4 === 0) continue; // four entrances
     const a = (i / 16) * Math.PI * 2;
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(9.5, 5, 1.6), segMat);
-    seg.position.set(Math.cos(a) * 30, 2.5, Math.sin(a) * 30);
-    seg.rotation.y = -a + Math.PI / 2;
-    seg.castShadow = true;
-    spireGroup.add(seg);
     for (let s = -1.5; s <= 1.5; s += 1) {
       const px = Math.cos(a) * 30 + Math.cos(a + Math.PI / 2) * s * 3;
       const pz = -105 + Math.sin(a) * 30 + Math.sin(a + Math.PI / 2) * s * 3;
@@ -332,8 +272,9 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
   dressRelay(scene, machinery);
   for (const [x, z, w, h] of machinery) colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - w / 2, maxZ: z + w / 2, topY: h });
   const plasmaSpots: Array<[number, number]> = [[152, -10], [156, 22], [120, 4]];
+  const plasmaMat = makePlasmaMaterial();
   plasmaSpots.forEach(([x, z], i) => {
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(8, 24), new THREE.MeshStandardMaterial({ color: 0xe11d48, emissive: 0x9f1239, emissiveIntensity: 1 }));
+    const pool = new THREE.Mesh(poolGeometry(), plasmaMat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(x, 0.3, z);
     scene.add(pool);
@@ -342,6 +283,8 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
 
   // ---------- Aether Plaza fountain ----------
   dressPlaza(scene);
+  const harbor = dressHarbor(scene);
+  colliders.push(...harbor.solids, ...dressRows(scene), ...dressTwinCircuit(scene));
   colliders.push({ minX: -6, maxX: 6, minZ: -6, maxZ: 6, topY: 1.6 });
   const fountainTop = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshStandardMaterial({ color: 0x94eed8, emissive: 0x38bdf8, emissiveIntensity: 1.2 }));
   fountainTop.position.set(0, 5.6, 0);
@@ -361,25 +304,30 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
   const roofTargets = [...buildingXf].sort((a, b) => Math.hypot(a.x - 45, a.z + 25) - Math.hypot(b.x - 45, b.z + 25)).slice(0, 2);
   const roofLore = [...buildingXf].sort((a, b) => Math.hypot(a.x + 60, a.z - 60) - Math.hypot(b.x + 60, b.z - 60))[0];
 
-  const crystalGeo = new THREE.OctahedronGeometry(0.9);
-  const crystalMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.4 });
+  // Pickups: one shared prototype each, cloned per spot
+  const crystalProto = new PartBuilder()
+    .add(new THREE.OctahedronGeometry(0.62), 0x5fd0ff, { s: [0.72, 1.5, 0.72] }).add(new THREE.OctahedronGeometry(0.3), 0xe8fbff, { s: [0.7, 1.7, 0.7], glow: true, flat: true })
+    .add(new THREE.OctahedronGeometry(0.32), 0x2f9bff, { p: [0.5, -0.32, 0.12], s: [0.7, 1.4, 0.7], r: [0, 0, -0.42] }).add(new THREE.OctahedronGeometry(0.28), 0x8fe4ff, { p: [-0.46, -0.36, -0.1], s: [0.7, 1.4, 0.7], r: [0, 0, 0.46] })
+    .add(ring(0.86, 0.03), 0x9fefff, { p: [0, -0.1, 0], r: [Math.PI / 2 - 0.25, 0.2, 0], glow: true, flat: true }).build(toonMat(), 0.035);
   const crystalSpots: Array<[number, number, number]> = [
     [R[6], 2, R[6]], [R[4], 2, R[7]], [R[7], 2, R[4]], [R[3], 2, R[5]], [R[8], 2, R[8]],
     [R[2], 2, R[8]], [0, 12.6, -160], [125, 2, -48], [R[1], 2, R[2]], [R[7], 2, R[9]],
   ];
   roofTargets.forEach((b) => crystalSpots.push([b.x, b.h + 1.6, b.z]));
   crystalSpots.forEach(([x, y, z], i) => {
-    addObject({ kind: 'crystal', id: `crystal_${i}`, pos: new THREE.Vector3(x, y, z), mesh: new THREE.Mesh(crystalGeo, crystalMat), activated: false, value: 2200 });
+    addObject({ kind: 'crystal', id: `crystal_${i}`, pos: new THREE.Vector3(x, y, z), mesh: crystalProto.clone(), activated: false, value: 2200 });
   });
 
-  const orbGeo = new THREE.SphereGeometry(0.7, 12, 10);
-  const orbMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 1.3 });
+  const orbProto = new PartBuilder()
+    .add(new THREE.BoxGeometry(0.34, 0.92, 0.3), 0x3fe0a0, {}).add(new THREE.BoxGeometry(0.92, 0.34, 0.3), 0x3fe0a0, {}).add(new THREE.BoxGeometry(0.16, 0.66, 0.34), 0xeafff5, { glow: true, flat: true }).add(new THREE.BoxGeometry(0.66, 0.16, 0.34), 0xeafff5, { glow: true, flat: true })
+    .add(ring(0.8, 0.035), 0x7dffc8, { r: [0.35, 0, 0], glow: true, flat: true }).build(toonMat(), 0.035);
   [[-14, 2, -14], [R[6], 2, R[5]], [R[4], 2, R[8]], [R[8], 2, R[5]], [140, 2, 0], [-40, 12.4, -160], [R[2], 2, R[3]], [R[9], 2, R[10]]].forEach(([x, y, z], i) => {
-    addObject({ kind: 'orb', id: `orb_${i}`, pos: new THREE.Vector3(x, y, z), mesh: new THREE.Mesh(orbGeo, orbMat), activated: false, value: 40 });
+    addObject({ kind: 'orb', id: `orb_${i}`, pos: new THREE.Vector3(x, y, z), mesh: orbProto.clone(), activated: false, value: 40 });
   });
 
-  const loreGeo = new THREE.BoxGeometry(1.1, 1.5, 0.25);
-  const loreMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 1 });
+  const tablet = new PartBuilder().add(new THREE.BoxGeometry(0.92, 1.26, 0.13), 0xf0a63a, {}).add(new THREE.BoxGeometry(0.78, 1.1, 0.15), 0x3a2140, { flat: true }).add(new THREE.OctahedronGeometry(0.11), 0xfff1c4, { p: [0, 0.76, 0], s: [1, 1.4, 1], glow: true });
+  for (const z of [0.08, -0.08]) [0.62, 0.46, 0.58, 0.34, 0.5].forEach((w, i) => tablet.add(new THREE.BoxGeometry(w, 0.055, 0.012), i === 0 ? 0xffd97a : 0xffb347, { p: [(w - 0.62) / 2, 0.36 - i * 0.17, z], glow: true, flat: true }));
+  const loreProto = tablet.build(toonMat(), 0.035);
   const loreSpots: Array<[number, number, number, string, string]> = [
     [R[6], 2, R[4], 'Grid Log #01', 'Halcyon Transit noticed rhythmic Seam pulses beneath the Plaza three nights before the breach.'],
     [R[3], 2, R[6], 'Vex Echo #02', '“Order is simply chaos that has learned to hold still.” — Recorded resonance of Vex inside the Relay.'],
@@ -388,19 +336,26 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     [-44, 2, -105, 'Spire Survey', 'Fracture Spire was officially a "weather station." Twelve years ago it was the emergency Seam seal.'],
     [R[9], 2, R[9], 'Harborlight Flyer', '“Seen a blue phantom with a cape? Free noodles for a photo!” — Harborlight Market noodle stand.'],
     [roofLore.x, roofLore.h + 1.6, roofLore.z, 'Rooftop Journal', 'Corvus Vale’s patrol notes: "Twelve years. The blue one appeared the night the Seam closed. Coincidence? No."'],
+    [-92, 2, 114, 'Twin Circuit Log', 'PET operator note: If Hub ever walks out of a crack in the sky, tell him his twin still has the other headset. — L. Hikari'],
+    [-120, 2, 30, 'Rows Blackout Memo', 'Old Halcyon Rows: three pylons, one hospital, zero backup. Volt is the only jump-start that works.'],
+    [28, 2, 128, 'Noodle Receipt', 'Harborlight Market siege drill: If the cape guy shows up, extra spicy is on the house.'],
   ];
   loreSpots.forEach(([x, y, z, label, text], i) => {
-    addObject({ kind: 'lore', id: `lore_${i}`, pos: new THREE.Vector3(x, y, z), mesh: new THREE.Mesh(loreGeo, loreMat), activated: false, label, loreText: text });
+    addObject({ kind: 'lore', id: `lore_${i}`, pos: new THREE.Vector3(x, y, z), mesh: loreProto.clone(), activated: false, label, loreText: text });
   });
 
-  const sigilBaseGeo = new THREE.CylinderGeometry(1.1, 1.4, 5, 8);
+  const sigilBody = new PartBuilder().add(cyl(1.5, 1.7, 0.4, 8), 0x3b2450, { p: [0, 0.2, 0] }).add(cyl(1.2, 1.35, 0.4, 8), 0x5a3a72, { p: [0, 0.58, 0] }).add(cyl(0.72, 1.02, 3.7, 8), 0x7d5494, { p: [0, 2.6, 0] }).add(cyl(1.0, 0.76, 0.4, 8), 0x3b2450, { p: [0, 4.6, 0] });
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 8;
+    sigilBody.add(cone(0.16, 1.15, 4), 0xf2c94a, { p: [Math.cos(a) * 0.82, 5.3, Math.sin(a) * 0.82], r: [Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3] });
+    for (let k = 0; k < 3; k++) sigilBody.add(new THREE.BoxGeometry(0.34 - k * 0.06, 0.07, 0.06), 0xff7fd4, { p: [Math.sin(i * Math.PI / 2) * (0.93 - k * 0.07), 1.7 + k * 0.85, Math.cos(i * Math.PI / 2) * (0.93 - k * 0.07)], r: [0, i * Math.PI / 2, 0], glow: true, flat: true }).add(new THREE.BoxGeometry(0.07, 0.42, 0.06), 0xff7fd4, { p: [Math.sin(i * Math.PI / 2) * (0.91 - k * 0.07), 1.95 + k * 0.85, Math.cos(i * Math.PI / 2) * (0.91 - k * 0.07)], r: [0, i * Math.PI / 2, 0], glow: true, flat: true });
+  }
+  const sigilProto = sigilBody.build(toonMat(), 0.04);
   const sigilTopGeo = new THREE.OctahedronGeometry(0.85);
   const sigilSpots: Array<[number, number]> = [[R[4], R[3]], [R[7], R[5]], [R[2], R[6]]];
   sigilSpots.forEach(([x, z], i) => {
     const grp = new THREE.Group();
-    const base = new THREE.Mesh(sigilBaseGeo, std(0x8a5a86));
-    base.position.y = 2.5;
-    base.castShadow = true;
+    const base = sigilProto.clone();
     const top = new THREE.Mesh(sigilTopGeo, new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xdb2777, emissiveIntensity: 1.3 }));
     top.position.y = 5.8;
     grp.add(base, top);
@@ -418,15 +373,15 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     addObject({ kind: 'anchor', id: `anchor_${i}`, pos: new THREE.Vector3(x, y, z), mesh: new THREE.Mesh(ringGeo, ringMat), activated: false, label: 'Chain Anchor' });
   });
 
-  const chkGeo = new THREE.CylinderGeometry(0.5, 0.7, 3.4, 8);
+  const chkProto = new PartBuilder().add(cyl(1.0, 1.15, 0.22, 8), 0x33406a, { p: [0, 0.11, 0] }).add(cyl(0.62, 0.8, 0.3, 8), 0x4c5a86, { p: [0, 0.36, 0] }).add(cyl(0.2, 0.34, 2.7, 8), 0x5d6c98, { p: [0, 1.8, 0] }).add(cyl(0.36, 0.22, 0.22, 8), 0xffc21a, { p: [0, 3.1, 0] })
+    .pair(() => new THREE.BoxGeometry(0.1, 1.5, 0.42), 0x33406a, { p: [0.34, 1.35, 0], r: [0, 0, 0.1] }).add(ring(0.92, 0.05), 0x7defff, { p: [0, 0.26, 0], r: [Math.PI / 2, 0, 0], glow: true, flat: true }).add(ring(0.78, 0.045), 0x7defff, { p: [0, 3.8, 0], r: [1.25, 0, 0], glow: true, flat: true }).add(ring(0.78, 0.045), 0x7defff, { p: [0, 3.8, 0], r: [1.25, Math.PI / 2, 0], glow: true, flat: true }).build(toonMat(), 0.03);
   const chkSpots: Array<[number, number, string]> = [
-    [14, -16, 'Aether Plaza'], [20, -74, 'Spire Approach'], [112, -6, 'Sunken Relay'], [R[6], R[10], 'Harborlight Market'], [R[1], R[5], 'Old Halcyon Rows'], [-80, -140, 'Skyway West Stairs'],
+    [14, -16, 'Aether Plaza'], [20, -74, 'Spire Approach'], [112, -6, 'Sunken Relay'], [R[6], R[10], 'Harborlight Market'], [R[1], R[5], 'Old Halcyon Rows'], [-80, -140, 'Skyway West Stairs'], [-96, 95, 'Twin Circuit'],
   ];
   chkSpots.forEach(([x, z, label], i) => {
     const grp = new THREE.Group();
-    const pole = new THREE.Mesh(chkGeo, std(0x4c5a86));
-    pole.position.y = 1.7;
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.5 }));
+    const pole = chkProto.clone();
+    const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.46), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.5 }));
     beacon.position.y = 3.8;
     beacon.name = 'beacon';
     grp.add(pole, beacon);
@@ -438,6 +393,7 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     ['pike', 9, 14, Math.PI, 'Dr. Orson Pike'],
     ['kira', 112, 16, -Math.PI / 2, 'Kira Vance'],
     ['gus', R[3], R[7] + 3, 0, 'Gus the Pigeon'],
+    ['lan', -96, 106, 0, 'Lan Hikari'],
   ];
   npcSpots.forEach(([npc, x, z, rot, label]) => {
     const char = makeCharacter(npc);
@@ -449,12 +405,15 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     marker.name = 'npcMarker';
     mesh.add(marker);
     addObject({ kind: 'npc', id: `npc_${npc}`, npc, pos: new THREE.Vector3(x, 0, z), mesh, activated: false, label });
-    colliders.push({ minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5, topY: 2.2 });
+    if (npc !== 'lan') colliders.push({ minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5, topY: 2.2 });
   });
 
   // Trapped civilians (rift cocoons — revealed by Soul Perception)
   const cocoonGeo = new THREE.IcosahedronGeometry(1.3, 1);
-  const civSpots: Array<[number, number]> = [[R[1], R[7]], [R[8], R[3]], [R[5], R[10]], [R[10], R[2]], [R[0], R[1]], [R[9], R[11]]];
+  const civSpots: Array<[number, number]> = [
+    [R[1], R[7]], [R[8], R[3]], [R[5], R[10]], [R[10], R[2]], [R[0], R[1]], [R[9], R[11]],
+    [R[11], R[8]], [R[3], R[11]], [R[0], R[10]], [R[8], R[11]], [R[0], R[4]], [R[11], R[1]],
+  ];
   civSpots.forEach(([x, z], i) => {
     const grp = new THREE.Group();
     const cocoon = new THREE.Mesh(cocoonGeo, new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0x7e22ce, emissiveIntensity: 0.9, transparent: true, opacity: 0.6, flatShading: true }));
@@ -517,6 +476,26 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     return { pos: new THREE.Vector3(x, y, z), mesh };
   });
 
+  // Marisol's stand: a big bowl on a post, and the glowing pad that marks each rooftop drop-off
+  const bowl = (b: PartBuilder, y: number, s: number) => b
+    .add(lathe([[0.12, 0], [0.34, 0.03], [0.56, 0.3], [0.62, 0.46], [0.56, 0.46], [0.5, 0.3]], 1, 1, 0, Math.PI * 2, 18), 0xe2384d, { p: [0, y, 0], s })
+    .add(lathe([[0.02, 0.4], [0.56, 0.4]], 1, 1, 0, Math.PI * 2, 18), 0xf6d9a0, { p: [0, y, 0], s, flat: true })
+    .add(ring(0.34, 0.05), 0xffefc2, { p: [0, y + 0.42 * s, 0], r: [Math.PI / 2, 0, 0], s, flat: true }).add(ring(0.17, 0.05), 0xffe3a0, { p: [0.06 * s, y + 0.44 * s, 0.04 * s], r: [Math.PI / 2, 0, 0], s, flat: true })
+    .add(cyl(0.025, 0.018, 1.15, 6), 0x5a2a1a, { p: [0.36 * s, y + 0.72 * s, 0], r: [0, 0, -0.62], s }).add(cyl(0.025, 0.018, 1.15, 6), 0x5a2a1a, { p: [0.4 * s, y + 0.68 * s, 0.14 * s], r: [0.1, 0, -0.7], s });
+  const standMesh = bowl(new PartBuilder().add(cyl(0.09, 0.13, 2.3, 8), 0x5a3418, { p: [0, 1.15, 0] }).add(cyl(0.5, 0.6, 0.18, 12), 0x7a4a22, { p: [0, 0.09, 0] }), 2.3, 1.25)
+    .add(ring(1.25, 0.05), 0xffb45c, { p: [0, 0.08, 0], r: [Math.PI / 2, 0, 0], glow: true, flat: true }).build(toonMat(), 0.03);
+  addObject({ kind: 'stand', id: 'noodle_stand', pos: new THREE.Vector3(33.2, 0, 115.4), mesh: standMesh, activated: false, label: 'Noodle Run' });
+  const dropPad = bowl(new PartBuilder().add(ring(1.7, 0.07), 0xffb45c, { p: [0, 0.1, 0], r: [Math.PI / 2, 0, 0], glow: true, flat: true }).add(ring(1.2, 0.04), 0xffe3a0, { p: [0, 0.1, 0], r: [Math.PI / 2, 0, 0], glow: true, flat: true }), 1.5, 1.0).build(toonMat(), 0.03);
+  dropPad.visible = false;
+  scene.add(dropPad);
+  const rooftops = buildingXf.filter((b) => b.h > 11 && b.h < 38 && Math.hypot(b.x - 33, b.z - 115) < 150 && Math.abs(b.x) < 205 && Math.abs(b.z) < 205).map((b) => new THREE.Vector3(b.x, b.h, b.z));
+
+  // Street furniture goes in last, so it can keep clear of everything the player needs to reach
+  const streetLights = addStreetProps(scene, colliders, {
+    roads: ROADS, lamps: lampSpots, lampMat, shopfronts, extraLights: harbor.lights, blocked: rectBlocked, quality,
+    keepClear: objects.filter((o) => o.pos.y < 6).map((o): [number, number] => [o.pos.x, o.pos.z]),
+  });
+
   const enemySpawns: WorldData['enemySpawns'] = [
     { kind: 'skirmisher', x: 16, z: 10 }, { kind: 'skirmisher', x: -18, z: -8 },
     { kind: 'sentinel', x: 8, z: -22 }, { kind: 'wisp', x: -12, z: 26 },
@@ -529,6 +508,9 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     { kind: 'warden', x: R[5], z: R[10] }, { kind: 'skirmisher', x: R[9], z: R[2] },
     { kind: 'wisp', x: R[1], z: R[4] }, { kind: 'sentinel', x: R[10], z: R[7] },
     { kind: 'brute', x: -24, z: -66 }, { kind: 'brute', x: 172, z: 0 }, { kind: 'brute', x: R[2], z: R[10] },
+    { kind: 'skirmisher', x: 18, z: 118 }, { kind: 'sentinel', x: 40, z: 132 }, { kind: 'wisp', x: 6, z: 140 },
+    { kind: 'skirmisher', x: -110, z: 18 }, { kind: 'warden', x: -130, z: 48 }, { kind: 'brute', x: -100, z: 70 },
+    { kind: 'skirmisher', x: -82, z: 92 }, { kind: 'wisp', x: -98, z: 112 }, { kind: 'sentinel', x: 30, z: 108 },
   ];
 
   const breachSpots = [
@@ -547,6 +529,11 @@ export function buildWorld(scene: THREE.Object3D, quality: 'low' | 'medium' | 'h
     bounds: WORLD_HALF,
     lampMat,
     city,
+    ground: groundUniforms,
+    streetLights,
+    sectors: [...fenceSectors, ...facadeSectors, ...treeSectors, ...streetLights.sectors],
+    rooftops,
+    dropPad,
     npcs,
   };
 }
@@ -555,6 +542,7 @@ export function districtAt(x: number, z: number): string {
   if (Math.hypot(x, z + 105) < 34) return 'Fracture Spire';
   if (z < -116 && Math.abs(x) < 100) return 'Skyway Overpass';
   if (x > 98 && Math.abs(z) < 62) return 'Sunken Relay';
+  if (Math.hypot(x + 96, z - 108) < 18) return 'Twin Circuit';
   if (Math.hypot(x, z) < 36) return 'Aether Plaza';
   if (x < -60) return 'Old Halcyon Rows';
   if (z > 60) return 'Harborlight Market';
