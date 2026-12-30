@@ -14,21 +14,27 @@ import { TouchControls } from './components/TouchControls';
 import { UpgradesModal } from './components/UpgradesModal';
 import { CAMPAIGN_DIALOGUE, createDefaultCampaign, LAST_STAGE } from './data/campaign';
 import { ACTIVE_POWER_MAP, DEFAULT_EQUIPPED_SLOTS, STARTING_AETHERIUM } from './data/powers';
+import { SEASON1_DIALOGUE, SEASON1_MISSIONS } from './data/season1';
+import { EDITION } from './edition';
+import { keyName, translateKey } from './keys';
 import { sound as audioManager } from './engine/Sound';
-import { clearSave, createDefaultSave, loadSave, loadSettings, writeSave, writeSettings } from './engine/SaveManager';
+import { clearSave, createDefaultSave, createSeasonOneSave, loadSave, loadSettings, SaveSlot, writeSave, writeSettings } from './engine/SaveManager';
 import { Game3D, Game3DOptions } from './engine3d/Game3D';
 import { ActivePowerId, DialogueSequence, GameSettings, HudSnapshot, InputState, SaveData } from './types/game';
 
-const ALL_DIALOGUE: Record<string, DialogueSequence> = CAMPAIGN_DIALOGUE;
+const ALL_DIALOGUE: Record<string, DialogueSequence> = { ...CAMPAIGN_DIALOGUE, ...SEASON1_DIALOGUE };
 type Slots = [ActivePowerId, ActivePowerId, ActivePowerId, ActivePowerId];
 
-const HINTS: Record<string, [string, string]> = {
-  move: ['Move with W A S D. Drag the mouse to look around', 'Move with the left stick. Drag anywhere to look around'],
-  strike: ['Press J to strike. Three in a row ends in a heavy hit', 'Tap STRIKE. Three in a row ends in a heavy hit'],
-  blast: ['Tap K to shoot, or hold it to charge a beam', 'Tap BLAST to shoot, or hold it to charge a beam'],
-  dodge: ['Press L to dodge just before a hit lands for slow motion', 'Tap DODGE just before a hit lands for slow motion'],
-  guard: ['Hold Shift to wrap your cape and reflect shots', 'Hold CAPE to wrap your cape and reflect shots'],
-  wall: ['Hold Space while running into a building to run up it', 'Hold JUMP while running into a building to run up it'],
+const hintText = (id: string, touch: boolean, key: (code: string) => string): string => {
+  const text: Record<string, [string, string]> = {
+    move: [`Move with ${key('KeyW')} ${key('KeyA')} ${key('KeyS')} ${key('KeyD')}. Drag the mouse to look around`, 'Move with the left stick. Drag anywhere to look around'],
+    strike: [`Press ${key('KeyJ')} to strike. Three in a row ends in a heavy hit`, 'Tap STRIKE. Three in a row ends in a heavy hit'],
+    blast: [`Tap ${key('KeyK')} to shoot, or hold it to charge a beam`, 'Tap BLAST to shoot, or hold it to charge a beam'],
+    dodge: [`Press ${key('KeyL')} to dodge just before a hit lands for slow motion`, 'Tap DODGE just before a hit lands for slow motion'],
+    guard: [`Hold ${key('ShiftLeft')} to wrap your cape and reflect shots`, 'Hold CAPE to wrap your cape and reflect shots'],
+    wall: [`Hold ${key('Space')} while running into a building to run up it`, 'Hold JUMP while running into a building to run up it'],
+  };
+  return text[id][touch ? 1 : 0];
 };
 
 function detectTouchDevice(): boolean {
@@ -39,7 +45,9 @@ function detectTouchDevice(): boolean {
 export function App() {
   const [screen, setScreen] = useState<'title' | 'playing'>('title');
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
-  const [save, setSave] = useState<SaveData | null>(() => loadSave());
+  const [saves, setSaves] = useState<Record<SaveSlot, SaveData | null>>(() => ({ main: loadSave('main'), season1: loadSave('season1') }));
+  const [slot, setSlot] = useState<SaveSlot>('main');
+  const save = saves[slot];
   const [mode, setMode] = useState<'campaign' | 'sandbox'>('campaign');
   const [sessionId, setSessionId] = useState(0);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
@@ -60,8 +68,8 @@ export function App() {
 
   const mountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<Game3D | null>(null);
-  const saveRef = useRef<SaveData | null>(save);
-  saveRef.current = save;
+  const savesRef = useRef(saves);
+  const slotRef = useRef<SaveSlot>('main');
   const sessionCfg = useRef<Game3DOptions | null>(null);
   const dialogueRef = useRef<{ seq: DialogueSequence; idx: number } | null>(null);
   const dialogueQueue = useRef<string[]>([]);
@@ -103,12 +111,16 @@ export function App() {
   }, [screen]);
 
   // ---------- Save helpers ----------
-  const persist = useCallback((updater: (prev: SaveData) => SaveData) => {
-    const next = updater(saveRef.current || createDefaultSave());
-    saveRef.current = next;
-    setSave(next);
-    writeSave(next);
+  const storeSave = useCallback((to: SaveSlot, data: SaveData | null) => {
+    savesRef.current = { ...savesRef.current, [to]: data };
+    setSaves(savesRef.current);
   }, []);
+  const persist = useCallback((updater: (prev: SaveData) => SaveData) => {
+    const active = slotRef.current;
+    const next = updater(savesRef.current[active] || createDefaultSave());
+    storeSave(active, next);
+    writeSave(next, active);
+  }, [storeSave]);
 
   // ---------- Dialogue queue ----------
   const setDialogue = useCallback((v: { seq: DialogueSequence; idx: number } | null) => {
@@ -151,15 +163,16 @@ export function App() {
   }, [nextQueued]);
 
   // ---------- Session start ----------
-  const startSession = useCallback((m: 'campaign' | 'sandbox', fresh: boolean) => {
+  const startSession = useCallback((m: 'campaign' | 'sandbox', fresh: boolean, to: SaveSlot = slotRef.current) => {
     audioManager.unlock();
     audioManager.playSfx('ui_click');
-    let s = saveRef.current;
+    slotRef.current = to;
+    setSlot(to);
+    let s = savesRef.current[to];
     if (m === 'campaign' && (fresh || !s)) {
-      s = createDefaultSave();
-      saveRef.current = s;
-      setSave(s);
-      writeSave(s);
+      s = to === 'season1' ? createSeasonOneSave() : createDefaultSave();
+      storeSave(to, s);
+      writeSave(s, to);
     }
     const base = s || createDefaultSave();
     sessionCfg.current = {
@@ -188,7 +201,7 @@ export function App() {
     lastBossRef.current = '';
     setScreen('playing');
     setSessionId((n) => n + 1);
-  }, [setDialogue]);
+  }, [setDialogue, storeSave]);
 
   // ---------- Engine lifecycle ----------
   useEffect(() => {
@@ -239,7 +252,11 @@ export function App() {
       setMapRects(engine.getMapRects());
       if (cfg.mode === 'sandbox') showDialogue('sandbox_intro');
       else if (cfg.campaign.stage === 0 && cfg.campaign.kills === 0) showDialogue('ch1_intro');
-      else if (cfg.campaign.stage >= LAST_STAGE) showDialogue('epilogue_tip');
+      else if (cfg.campaign.stage >= LAST_STAGE) {
+        const s1 = cfg.campaign.season1;
+        if (slotRef.current === 'season1' && s1.mission === 0 && s1.visited.length === 0) showDialogue('s1_skip_recap');
+        else if (s1.mission >= SEASON1_MISSIONS.length) showDialogue('epilogue_tip');
+      }
       setLoading(false);
     }, 80);
     return () => {
@@ -248,6 +265,9 @@ export function App() {
       if (engine && engineRef.current === engine) engineRef.current = null;
     };
   }, [screen, sessionId, persist, showDialogue]);
+
+  // A short character tone with each dialogue line
+  useEffect(() => { if (dialogue) audioManager.voice(dialogue.seq.lines[dialogue.idx].speaker); }, [dialogue]);
 
   // Pause / slow-mo sync
   useEffect(() => {
@@ -281,7 +301,8 @@ export function App() {
     if (screen !== 'playing') return;
     const onKeyDown = (e: KeyboardEvent) => {
       audioManager.unlock();
-      const code = e.code;
+      const code = translateKey(e.code, settingsRef.current.keys);
+      if (settingsOpen || codexOpen) return;
       if (dialogueRef.current) {
         if (code === 'Space' || code === 'Enter' || code === 'KeyF') { e.preventDefault(); advanceDialogue(); }
         else if (code === 'Escape') skipDialogue();
@@ -313,7 +334,7 @@ export function App() {
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      const code = e.code;
+      const code = translateKey(e.code, settingsRef.current.keys);
       keysHeld.current.delete(code);
       const inp = inputRef.current;
       if (code === 'Space') inp.jumpHeld = false;
@@ -334,7 +355,7 @@ export function App() {
       window.removeEventListener('blur', onBlur);
       keysHeld.current.clear();
     };
-  }, [screen, wheelOpen, upgradesOpen, advanceDialogue, skipDialogue]);
+  }, [screen, wheelOpen, upgradesOpen, settingsOpen, codexOpen, advanceDialogue, skipDialogue]);
 
   // Merge keyboard + touch stick + gamepad into InputState each frame (engine consumes & clears one-shot presses)
   const padPrev = useRef<boolean[]>([]);
@@ -393,7 +414,8 @@ export function App() {
     return () => cancelAnimationFrame(raf);
   }, [screen, advanceDialogue, skipDialogue]);
 
-  const showTouch = settings.touchControlsMode === 'always' || (settings.touchControlsMode === 'auto' && isTouchDevice);
+  const showTouch = settings.touchControlsMode === 'always' || (settings.touchControlsMode === 'auto' && (isTouchDevice || EDITION.id === 'ipad'));
+  const key = (code: string) => keyName(settings.keys[code] ?? code);
   const world = hud?.world;
   const unlocked = world?.unlocked || [];
 
@@ -406,9 +428,9 @@ export function App() {
   };
 
   const buyUpgrade = (id: string, cost: number) => {
-    const current = world?.shards ?? saveRef.current?.shards ?? 0;
+    const current = world?.shards ?? savesRef.current[slotRef.current]?.shards ?? 0;
     if (current < cost) return;
-    const ups = { ...(saveRef.current?.upgrades || {}) };
+    const ups = { ...(savesRef.current[slotRef.current]?.upgrades || {}) };
     ups[id] = (ups[id] || 0) + 1;
     const shards = current - cost;
     if (mode === 'campaign') persist((prev) => ({ ...prev, upgrades: ups, shards }));
@@ -423,11 +445,14 @@ export function App() {
     <div className="relative w-full h-full bg-[#060a16] overflow-hidden select-none">
       {screen === 'title' ? (
         <TitleScreen
-          save={save}
+          save={saves.main}
+          seasonSave={saves.season1}
           quality={settings.quality}
-          onStartNew={() => startSession('campaign', true)}
-          onContinue={() => startSession('campaign', false)}
-          onSelectLevel={() => startSession('sandbox', false)}
+          onStartNew={() => startSession('campaign', true, 'main')}
+          onContinue={() => startSession('campaign', false, 'main')}
+          onSkipToSeason={() => startSession('campaign', true, 'season1')}
+          onContinueSeason={() => startSession('campaign', false, 'season1')}
+          onSelectLevel={() => startSession('sandbox', false, 'main')}
           onOpenCodex={() => { audioManager.unlock(); setCodexOpen(true); }}
           onOpenSettings={() => { audioManager.unlock(); setSettingsOpen(true); }}
         />
@@ -655,7 +680,7 @@ export function App() {
           {world?.hint && !dialogue && !paused && !result && (
             <div className="hud-hint pointer-events-none fixed inset-x-0 bottom-[27%] z-20 flex justify-center">
               <div className="rise-in px-5 py-2.5 rounded-2xl bg-white/95 text-[#0a1238] text-[15px] font-extrabold shadow-xl" key={world.hint}>
-                {HINTS[world.hint][showTouch ? 1 : 0]}
+                {hintText(world.hint, showTouch, key)}
               </div>
             </div>
           )}
@@ -664,7 +689,7 @@ export function App() {
           {world?.interact && !showTouch && !dialogue && (
             <div className="pointer-events-none fixed inset-x-0 bottom-24 z-20 flex justify-center">
               <div className="px-4 py-2 rounded-2xl bg-amber-500/90 border-2 border-amber-200 text-white text-sm font-black flex items-center gap-2 shadow-xl">
-                <Hand className="w-4 h-4" /> <kbd className="px-1.5 rounded bg-white/20">F</kbd> {world.interact}
+                <Hand className="w-4 h-4" /> <kbd className="px-1.5 rounded bg-white/20">{key('KeyF')}</kbd> {world.interact}
               </div>
             </div>
           )}
@@ -689,8 +714,8 @@ export function App() {
                   );
                 })}
                 <div className="hidden lg:flex flex-col text-[10px] text-slate-400 pl-2 border-l border-slate-800 leading-tight">
-                  <span><strong className="text-slate-200">WASD</strong> Move (sprint auto) • <strong className="text-slate-200">Drag</strong> Camera • <strong className="text-slate-200">Space</strong> Jump/Glide</span>
-                  <span><strong className="text-slate-200">J</strong> Strike • <strong className="text-slate-200">K</strong> Blast • <strong className="text-slate-200">L</strong> Dodge • <strong className="text-slate-200">Shift</strong> Guard • <strong className="text-slate-200">E</strong> Scan • <strong className="text-slate-200">F</strong> Interact • <strong className="text-slate-200">M</strong> Map</span>
+                  <span>{[['KeyW', 'Move'], ['Space', 'Jump, glide'], ['KeyJ', 'Strike'], ['KeyK', 'Blast'], ['KeyL', 'Dodge']].map(([c, l]) => <span key={c} className="mr-2"><strong className="text-slate-200">{c === 'KeyW' && !settings.keys.KeyW ? 'WASD' : key(c)}</strong> {l}</span>)}</span>
+                  <span>{[['ShiftLeft', 'Guard'], ['KeyE', 'Scan'], ['KeyF', 'Interact'], ['KeyQ', 'Powers'], ['KeyM', 'Map']].map(([c, l]) => <span key={c} className="mr-2"><strong className="text-slate-200">{key(c)}</strong> {l}</span>)}</span>
                 </div>
               </div>
             </div>
@@ -731,7 +756,7 @@ export function App() {
           )}
 
           {dialogue && (
-            <DialogueOverlay line={dialogue.seq.lines[dialogue.idx]} index={dialogue.idx} total={dialogue.seq.lines.length} onNext={advanceDialogue} onSkip={skipDialogue} />
+            <DialogueOverlay line={dialogue.seq.lines[dialogue.idx]} index={dialogue.idx} total={dialogue.seq.lines.length} textScale={settings.textScale} onNext={advanceDialogue} onSkip={skipDialogue} />
           )}
 
           {paused && !codexOpen && !settingsOpen && !upgradesOpen && (
@@ -793,7 +818,10 @@ export function App() {
         <SettingsModal
           settings={settings}
           onChange={setSettings}
-          onResetSave={() => { clearSave(); saveRef.current = null; setSave(null); audioManager.playSfx('ui_click'); }}
+          inGame={screen === 'playing'}
+          saves={saves}
+          onImportSave={(to, data) => { storeSave(to, data); writeSave(data, to); }}
+          onResetSave={(to) => { clearSave(to); storeSave(to, null); audioManager.playSfx('ui_click'); }}
           onClose={() => setSettingsOpen(false)}
         />
       )}

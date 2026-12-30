@@ -1,5 +1,13 @@
 import { ActivePowerId, CampaignState, DialogueSequence } from '../types/game';
 
+export const DEFAULT_SEASON_ONE = {
+  mission: 0,
+  visited: [] as string[],
+  medallions: [] as string[],
+  countdownDone: false,
+  zxDefeated: false,
+};
+
 /**
  * CAMPAIGN — RECOMMENDED DESIGN (Astra-original story proposal, not user-locked canon).
  * The chapter chain teaches powers progressively, as required by Section 08 of the master prompt.
@@ -61,6 +69,7 @@ export function createDefaultCampaign(): CampaignState {
     breachesCleared: 0,
     ringBest: null,
     noodleBest: null,
+    season1: { ...DEFAULT_SEASON_ONE, visited: [], medallions: [] },
     pos: null,
   };
 }
@@ -444,6 +453,13 @@ export const BOSS_TAUNTS: Record<string, string[]> = {
   drum_boss: ['KIRA: “It’s keeping time for the whole siege. Break its rhythm!”', 'KIRA: “It rests after the long charge. That’s your opening!”'],
   null_boss: ['NULL: “I know this combo. I was there when you learned it.”', 'NULL: “You are tired. I am what tired becomes.”', 'NULL: “Tell me what you are for, once he stops needing you.”'],
   vex_boss: ['VEX: “You are feedback in a finished chord!”', 'VEX: “Do you know how quiet it was, before you?”', 'VEX: “Tempo! You are dragging the whole city off the beat!”'],
+  zx_boss: [
+    'MODEL ZX: “Do you hear that? No one is cheering. This is what you are without them.”',
+    'MODEL ZX: “I could have been kind to you. Remember that.”',
+    'MODEL ZX: “Every move you make, I have already seen.”',
+    'LAN: “He needs a second after every big attack. Use it!”',
+    'LAN: “Don’t let him rest, EXE. He heals!”',
+  ],
 };
 
 export const BREACH_NAMES = ['Static Bloom', 'Glass Howl', 'Ink Tide', 'Choir Fracture', 'Violet Undertow', 'Hollow Bell', 'Ashen Waltz', 'Neon Maw', 'Quiet Sever', 'Copper Rain'];

@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, CheckCircle2, Flame, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, Flame, ShieldAlert, Sparkles, Swords, X } from 'lucide-react';
 import { POWER_CATALOGUE } from '../data/powers';
 import { CANON_TRACKER, WORLD_BIBLE } from '../data/story';
 import { CHAPTERS } from '../data/campaign';
 import { CharacterPortrait } from './ExePortrait';
+import { RivalFile } from './RivalFile';
 
 interface CodexModalProps {
   collectedLore: string[];
@@ -11,7 +12,7 @@ interface CodexModalProps {
 }
 
 export const CodexModal: React.FC<CodexModalProps> = ({ collectedLore, onClose }) => {
-  const [tab, setTab] = useState<'powers' | 'combos' | 'world' | 'qa'>('powers');
+  const [tab, setTab] = useState<'powers' | 'zx' | 'combos' | 'world' | 'qa'>('powers');
   const [filter, setFilter] = useState<'all' | 'implemented' | 'canon' | 'proposals'>('all');
 
   const filteredPowers = useMemo(() => {
@@ -63,6 +64,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ collectedLore, onClose }
         <div className="flex flex-wrap gap-2 px-5 py-3 border-b border-slate-800 bg-[#09132b]">
           {[
             { id: 'powers', label: 'Powers', icon: Sparkles },
+            { id: 'zx', label: 'Model ZX', icon: Swords },
             { id: 'combos', label: 'Combos and controls', icon: Flame },
             { id: 'world', label: 'World and cast', icon: BookOpen },
             { id: 'qa', label: 'Canon and testing', icon: ShieldAlert },
@@ -88,6 +90,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ collectedLore, onClose }
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto exe-scroll p-5">
+          {tab === 'zx' && <RivalFile />}
           {tab === 'powers' && (
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">

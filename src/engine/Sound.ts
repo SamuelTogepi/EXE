@@ -19,6 +19,7 @@ interface BaseAudio {
 interface ExtraAudio {
   stinger(kind: string): void;
   setRain(level: number): void;
+  voice(speaker: string): void;
 }
 
 const audio = engine as unknown as BaseAudio & Partial<ExtraAudio>;
@@ -27,9 +28,9 @@ const extended = typeof audio.stinger === 'function';
 const SFX_FALLBACK: Record<string, string> = {
   melee_heavy: 'melee', land_heavy: 'land', beam_fire: 'charge_beam', boss_roar: 'blackhole', phase: 'chrono', stagger: 'cape_parry',
   combo_up: 'pickup', low_hp: 'hurt', rescue: 'victory', ring_pass: 'pickup', ring_finish: 'victory', breach_open: 'chrono', breach_seal: 'victory',
-  pylon_online: 'victory', sigil_break: 'synergy', pool_freeze: 'arctic',
+  pylon_online: 'victory', sigil_break: 'synergy', pool_freeze: 'arctic', firework: 'pyro', pylon_zap: 'chain', lan_ping: 'ui_click', shard: 'pickup',
 };
-const MUSIC_FALLBACK: Record<string, string> = { veil: 'title', siege: 'explore' };
+const MUSIC_FALLBACK: Record<string, string> = { veil: 'title', siege: 'explore', season1: 'title', zx: 'vex' };
 
 export const sound = {
   unlock: () => audio.unlock(),
@@ -41,4 +42,6 @@ export const sound = {
   playSfx: (id: string) => audio.playSfx(extended ? id : SFX_FALLBACK[id] ?? id),
   stinger: (kind: string) => audio.stinger?.(kind),
   setRain: (level: number) => audio.setRain?.(level),
+  /** Short tone per dialogue line, pitched per character */
+  voice: (speaker: string) => audio.voice?.(speaker),
 };

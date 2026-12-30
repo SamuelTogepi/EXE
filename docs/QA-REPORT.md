@@ -1,3 +1,26 @@
+# v0.0.4 test status
+
+| Status | What |
+|---|---|
+| Automated, passed | Main story, 11 chapters (`tests/campaign.mjs`) |
+| Automated, passed | Season 1 through the real skip menu, 9 missions, recovery after defeats, all 18 boss moves, both save slots, v3 save migration (`tests/season1.mjs`) |
+| Automated, passed | Navigation and sound (`npm test`) |
+| Looked at in a desktop browser | Title and skip menu, New Year arch and fireworks, Model ZX front and back, skeletal arm |
+| Not tested | Any physical iPad or MacBook Neo, frame rate, battery, controllers, real touch, how the audio sounds, difficulty with a human player |
+
+The story tests move the player between objectives and apply damage directly. They show the story can be finished, not that it is balanced.
+
+## Requested but not done
+- WebGL 1 and Canvas 2D fallbacks. The game needs WebGL 2, so iPads limited to iPadOS 15 (such as iPad mini 4) are not supported.
+- New animations, cape simulation and models for EXE, Lan and the existing cast. Model ZX is the only new model.
+- Hover-Cycle and 16 castable powers: this repository was v0.0.2, with 13 castable powers and no Hover-Cycle.
+- Real-time reflections, anti-aliasing and lighting options, new interiors, multiple slots per story.
+- Model ZX in the Veil Simulator.
+
+---
+
+# Earlier report (v0.0.2)
+
 # Test Report
 
 ## Not tested

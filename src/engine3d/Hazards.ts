@@ -55,7 +55,7 @@ export class Hazards {
   }
 
   /** Sealed arena walls while a boss is alive. */
-  setArena(kind: 'none' | 'skyway' | 'spire') {
+  setArena(kind: 'none' | 'skyway' | 'spire' | 'plaza') {
     this.arena.forEach((m) => { this.scene.remove(m); m.geometry.dispose(); });
     this.arena = [];
     const add = (g: THREE.BufferGeometry, color: number, x: number, y: number, z: number) => {
@@ -70,6 +70,7 @@ export class Hazards {
       add(new THREE.PlaneGeometry(14, 7).rotateY(Math.PI / 2), 0xff3b4e, 74.5, 14.5, -160);
       add(new THREE.PlaneGeometry(14, 7).rotateY(Math.PI / 2), 0xff3b4e, -74.5, 14.5, -160);
     } else if (kind === 'spire') add(new THREE.CylinderGeometry(28, 28, 12, 48, 1, true), 0xff66e0, 0, 6, -105);
+    else if (kind === 'plaza') add(new THREE.CylinderGeometry(34, 34, 14, 48, 1, true), 0xff5f9e, 0, 7, 0);
   }
 
   clear() {

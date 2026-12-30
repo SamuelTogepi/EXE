@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { ExeAnim, ExeLook, ExeRig, HERO_LOOK, idleAnim, NULL_LOOK } from './ExeModel';
+import { makeModelZX } from './ModelZX';
 import { applyRimLight, ball, cone, crownPatch, cyl, lathe, loft, loopTube, PartBuilder, pill, rbox, ring, toonGradient, toonMat } from './ToonKit';
 
-export type CharacterKind = 'skirmisher' | 'sentinel' | 'warden' | 'wisp' | 'brute' | 'vex_boss' | 'corvus_boss' | 'null_boss' | 'drum_boss' | 'echo' | 'kira' | 'pike' | 'gus' | 'citizen' | 'lan';
+export type CharacterKind = 'skirmisher' | 'sentinel' | 'warden' | 'wisp' | 'brute' | 'vex_boss' | 'corvus_boss' | 'null_boss' | 'drum_boss' | 'echo' | 'kira' | 'pike' | 'gus' | 'citizen' | 'lan' | 'zx_boss';
 
 export interface CharAnim {
   time: number;
@@ -332,7 +333,7 @@ function humanFace(l: HumanLook): THREE.MeshToonMaterial {
 
 interface Human { group: THREE.Group; mat: THREE.MeshToonMaterial; hips: THREE.Group; torso: THREE.Group; head: THREE.Group; armL: THREE.Group; armR: THREE.Group; elbL: THREE.Group; elbR: THREE.Group; legL: THREE.Group; legR: THREE.Group }
 
-function human(l: HumanLook, decorate: (where: 'torso' | 'head' | 'leg' | 'fore', b: PartBuilder, s: 1 | -1) => void): Human {
+export function human(l: HumanLook, decorate: (where: 'torso' | 'head' | 'leg' | 'fore', b: PartBuilder, s: 1 | -1) => void): Human {
   const group = new THREE.Group();
   const mat = toonMat();
   const hips = bone(group, 0, 1.0, 0);
@@ -939,6 +940,7 @@ export function makeCharacter(kind: CharacterKind, variant = 0): Character {
     case 'drum_boss': return drummer();
     case 'echo': return sentinel();
     case 'vex_boss': return vex();
+    case 'zx_boss': return makeModelZX();
     case 'kira': return kira();
     case 'pike': return pike();
     case 'gus': return gus();
