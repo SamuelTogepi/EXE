@@ -65,7 +65,27 @@ can be finished, not difficulty, frame rate or how it feels in your hands.
 **Sideloaded IPA (not yet tried):** push to GitHub, open Actions, run "Build unsigned iOS IPA", download the
 artifact and sign it with your sideloading tool.
 
-Needs **iOS / iPadOS 16.4 or newer**. iOS 11 and 12 cannot run it: the 3D engine needs WebGL2, and the interface needs a recent Safari.
+Needs **iOS / iPadOS 16.4 or newer**. iOS 11 and 12 cannot run the modern build: the 3D engine needs WebGL2, and the
+interface needs a recent Safari/WebKit.
+
+### Legacy IPA for iPad 6 / iPad mini 4 (experimental)
+
+On a Mac with Xcode and CocoaPods installed:
+
+```bash
+LEGACY_IOS_TARGET=12.0 scripts/build-legacy-ipa.sh
+LEGACY_IOS_TARGET=11.0 scripts/build-legacy-ipa.sh
+```
+
+The script also has a GitHub Actions version: **Build legacy unsigned iOS IPA**. The 12.0 build can use a hosted
+macOS runner; the 11.0 build needs a self-hosted Mac with Xcode 14.x because newer Xcode versions no longer accept an
+iOS 11 deployment target.
+
+This lowers the **native shell's** minimum version and builds the web code for Safari 11/12, but it does not add a
+WebGL1 engine. The current game needs WebGL2, which is available by default from iPadOS 15. So use an updated
+iPad (6th generation) on iPadOS 15/16 or an updated iPad mini 4 on iPadOS 15 for the playable build. A device still on
+iOS 11/12 can install the shell, but it will show the unsupported-WebGL2 message until a legacy rendering fallback is
+implemented.
 
 ## Controls
 

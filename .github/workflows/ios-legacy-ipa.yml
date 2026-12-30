@@ -1,0 +1,51 @@
+# Builds an UNSIGNED legacy IPA for older iPads.
+# Run it by hand from the Actions tab.
+#
+# iOS 12.0 can use the GitHub-hosted macOS 15 runner (Xcode 16 still accepts a
+# 12.0 deployment target). iOS 11.0 requires Xcode 14, so that option expects
+# a self-hosted macOS runner labelled "legacy-xcode14".
+#
+# Compatibility note: this lowers the native shell's deployment target. The
+# current game still requires WebGL2, which iOS 11/12 do not provide by
+# default; see scripts/build-legacy-ipa.sh.
+name: Build legacy unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      ios_target:
+        description: Minimum iOS version for the native shell
+        required: true
+        default: "12.0"
+        type: choice
+        options:
+          - "12.0"
+          - "11.0"
+
+jobs:
+  legacy-ipa:
+    runs-on: ${{ inputs.ios_target == '11.0' && fromJSON('["self-hosted", "macOS", "legacy-xcode14"]') || 'macos-15' }}
+    env:
+      LEGACY_IOS_TARGET: ${{ inputs.ios_target }}
+      OUTPUT_IPA: output/EXE-Veilbreaker-legacy-iOS${{ inputs.ios_target }}-unsigned.ipa
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Explain the iOS 11 runner requirement
+        if: inputs.ios_target == '11.0'
+        run: |
+          echo "iOS 11.0 requires a self-hosted macOS runner with Xcode 14.x."
+          echo "GitHub's current hosted runners cannot build an iOS 11 deployment target."
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build legacy unsigned IPA
+        run: scripts/build-legacy-ipa.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EXE-Veilbreaker-legacy-iOS${{ inputs.ios_target }}-unsigned
+          path: ${{ env.OUTPUT_IPA }}
+          if-no-files-found: error
