@@ -1,4 +1,4 @@
-# EXE: Veilbreaker (v0.0.2)
+# EXE: Veilbreaker (v0.0.4, The New Year's Update 2027)
 
 A 3D open-world superhero action-adventure built with React, TypeScript, Vite and Three.js.
 
@@ -9,6 +9,27 @@ A 3D open-world superhero action-adventure built with React, TypeScript, Vite an
   Leave `Sound.ts` alone: it maps newer sound names onto whatever your original has, so nothing breaks.
 - **Character rights.** EXE and Lan Hikari are Capcom's characters. The project owner has permission to use them. Keep that
   permission in writing, check that it covers a free public download, and add any credit line Capcom asks for.
+
+## New in v0.0.4: Season 1, New Year, First Steps
+
+- **Nine missions** that follow the epilogue, with Mega Man Model ZX as the antagonist. He acts alone.
+- **Skip to Season 1** on the title screen. It uses its own save, so your main story is never changed.
+- **Two Model ZX fights** (Missions 5 and 9). All 30 powers appear in battle or in the story; see Codex, Model ZX.
+- **New Year in Halcyon:** arch, lanterns, fireworks, a countdown and 12 medallions. None of it depends on the date.
+- **Settings:** changeable keys, save export/import, dialogue text size, camera inversion, five volume sliders, graphics options.
+- **Two editions** from the same code and save format.
+
+## Build both editions
+
+```bash
+npm install
+npm run build:ipad    # dist-ipad/  touch controls by default
+npm run build:mac     # dist-mac/   keyboard and mouse by default
+npm run build         # dist/       picks by device; ?edition=ipad or ?edition=mac overrides
+```
+
+**iPad:** put `dist-ipad/` on any https host, open it in Safari, Share, Add to Home Screen.
+**MacBook Neo:** put `dist-mac/` on any https host and open it in a desktop browser. It is a web app, not a native macOS app.
 
 ## New in v0.0.2
 

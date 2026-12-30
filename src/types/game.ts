@@ -48,7 +48,7 @@ export interface PowerDefinition {
 
 export type Expression = 'neutral' | 'smirk' | 'fierce' | 'hurt';
 
-export type SpeakerId = 'exe' | 'kira' | 'pike' | 'vex' | 'system' | 'corvus' | 'civilian' | 'gus' | 'null' | 'lan';
+export type SpeakerId = 'exe' | 'kira' | 'pike' | 'vex' | 'system' | 'corvus' | 'civilian' | 'gus' | 'null' | 'lan' | 'zx';
 
 export interface DialogueLine {
   speaker: SpeakerId;
@@ -89,7 +89,7 @@ export interface InteractiveDef {
   loreText?: string;
 }
 
-export type EnemyKind = 'skirmisher' | 'sentinel' | 'warden' | 'wisp' | 'vex_boss';
+export type EnemyKind = 'skirmisher' | 'sentinel' | 'warden' | 'wisp' | 'vex_boss' | 'zx_boss';
 
 export interface EnemySpawn {
   id: string;
@@ -119,8 +119,13 @@ export interface LevelDef {
   enemies: EnemySpawn[];
 }
 
+export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
+
 export interface GameSettings {
+  masterVolume: number; // 0..1
   musicVolume: number; // 0..1
+  ambienceVolume: number; // 0..1 — v0.0.4: independent ambience mix
+  dialogueVolume: number; // 0..1 — v0.0.4: independent dialogue mix
   sfxVolume: number; // 0..1
   muted: boolean;
   touchControlsMode: 'auto' | 'always' | 'hidden';
@@ -129,9 +134,17 @@ export interface GameSettings {
   leftHanded: boolean;
   reducedShake: boolean;
   reducedFlash: boolean;
+  textScale: number; // 0.8..1.5 — v0.0.4 accessibility
   difficulty: 'story' | 'standard' | 'antihero';
-  quality: 'low' | 'medium' | 'high';
+  quality: GraphicsQuality;
+  renderScale: number; // 0.6..1.25 — v0.0.4 MacBook Neo Edition
+  shadowQuality: 'off' | 'low' | 'high';
+  effectsQuality: 'low' | 'high' | 'ultra';
+  viewDistance: 'near' | 'far';
   cameraSensitivity: number; // 0.5..2
+  /** Custom key per action, keyed by the default key code. See src/keys.ts */
+  keys: Record<string, string>;
+  cameraInvertY: boolean; // v0.0.4 accessibility
   cameraAssist: boolean; // keeps bosses and nearby threats in view
 }
 
@@ -151,6 +164,20 @@ export interface SaveData {
   upgrades: Record<string, number>;
 }
 
+/** Season 1 — New Year, First Steps. Persisted per save slot. v0.0.4. */
+export interface SeasonOneState {
+  /** Index into SEASON1_MISSIONS (0 = M1). 9 = season complete. */
+  mission: number;
+  /** Interactable ids already resolved (visits, interviews, anomalies, echoes). */
+  visited: string[];
+  /** Collected Countdown Medallion ids. */
+  medallions: string[];
+  /** Midnight Meridian event finished. */
+  countdownDone: boolean;
+  /** Model ZX defeated in Mission 9. */
+  zxDefeated: boolean;
+}
+
 export interface CampaignState {
   stage: number;
   kills: number;
@@ -167,6 +194,8 @@ export interface CampaignState {
   ringBest: number | null;
   /** Best Noodle Run, average heat in percent. Missing in older saves. */
   noodleBest?: number | null;
+  /** Season 1 progress (v0.0.4). Missing in pre-0.0.4 saves — migrated on load. */
+  season1: SeasonOneState;
   pos: [number, number, number] | null;
 }
 

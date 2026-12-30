@@ -7,6 +7,7 @@ interface DialogueOverlayProps {
   line: DialogueLine;
   index: number;
   total: number;
+  textScale: number;
   onNext: () => void;
   onSkip: () => void;
 }
@@ -15,6 +16,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
   line,
   index,
   total,
+  textScale,
   onNext,
   onSkip,
 }) => {
@@ -29,6 +31,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
     gus: 'border-stone-400 text-stone-300',
     null: 'border-fuchsia-600 text-fuchsia-300',
     lan: 'border-orange-400 text-orange-300',
+    zx: 'border-rose-400 text-rose-300',
   };
 
   return (
@@ -49,7 +52,7 @@ export const DialogueOverlay: React.FC<DialogueOverlayProps> = ({
               {index + 1} / {total}
             </span>
           </div>
-          <p className="text-sm sm:text-base text-slate-100 font-medium leading-snug">{line.text}</p>
+          <p className="text-slate-100 font-medium leading-snug" style={{ fontSize: `${16 * textScale}px` }}>{line.text}</p>
         </div>
         <div className="flex flex-col gap-1.5 shrink-0">
           <button

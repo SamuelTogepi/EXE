@@ -1,11 +1,17 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { BookOpen, FlaskConical, Gamepad2, Play, RotateCcw, Settings, Swords, TabletSmartphone, Zap } from 'lucide-react';
 import { CHAPTERS, LAST_STAGE } from '../data/campaign';
+import { SEASON1_MISSIONS } from '../data/season1';
+import { EDITION } from '../edition';
+import { SeasonOneMenu } from './SeasonOneMenu';
 import { TitleScene } from '../engine3d/TitleScene';
 import { GameSettings, SaveData } from '../types/game';
 
 interface TitleScreenProps {
   save: SaveData | null;
+  seasonSave: SaveData | null;
+  onSkipToSeason: () => void;
+  onContinueSeason: () => void;
   quality: GameSettings['quality'];
   onStartNew: () => void;
   onContinue: () => void;
@@ -15,14 +21,14 @@ interface TitleScreenProps {
 }
 
 const PATCH_NOTES = [
-  'Rain that soaks the streets. Volt arcs further in it, fire burns out faster',
-  'Elite Riftborn: Swift, Volatile and Commander, each fought differently',
-  'Noodle Run: deliver hot bowls across the rooftops of Harborlight',
-  'Rebuilt streets: shop interiors, street furniture, lamplight and neon',
-  'Six more trapped citizens, boss dialogue and combo ranks from D to SSS',
+  'Season 1: nine new missions set as Halcyon counts down to 2027',
+  'Mega Man Model ZX: two boss fights and all 30 of his powers',
+  'New Year decorations, fireworks and 12 hidden Countdown Medallions',
+  'Skip to Season 1 from this menu, in its own save',
+  'Changeable keys, save export and import, bigger text, more graphics options',
 ];
 
-export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStartNew, onContinue, onSelectLevel, onOpenCodex, onOpenSettings }) => {
+export const TitleScreen: React.FC<TitleScreenProps> = ({ save, seasonSave, onSkipToSeason, onContinueSeason, quality, onStartNew, onContinue, onSelectLevel, onOpenCodex, onOpenSettings }) => {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!host.current) return;
@@ -32,7 +38,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStart
 
   const [confirmNew, setConfirmNew] = React.useState(false);
   const [showNotes, setShowNotes] = React.useState(false);
-  const chapter = CHAPTERS[Math.min(save?.campaign?.stage ?? 0, LAST_STAGE)].title;
+  const stage = save?.campaign.stage ?? 0;
+  const chapter = (stage >= LAST_STAGE && SEASON1_MISSIONS[save!.campaign.season1.mission]?.title) || CHAPTERS[Math.min(stage, LAST_STAGE)].title;
   const item = 'w-full text-left px-5 py-3 rounded-xl font-extrabold text-[15px] flex items-center gap-3 transition active:scale-[0.98]';
 
   const shards = useMemo(() => Array.from({ length: 14 }).map((_, i) => ({
@@ -79,8 +86,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStart
           Halcyon City has a crack in its sky. You came out of it. Lan Hikari has your six — zero powers, full nerve.
         </p>
         <div className="rise-in mb-5 flex flex-wrap items-center gap-2" style={{ animationDelay: '110ms' }}>
-          <span className="px-2.5 py-0.5 rounded-full bg-[#0f83ea]/90 border border-sky-200/70 text-[10px] font-black tracking-[0.2em] text-white shadow">v0.0.2</span>
-          <span className="text-[11px] font-black tracking-[0.18em] text-[#ffc21a]">SUPERHERO OPEN WORLD · LEVEL 2</span>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#0f83ea]/90 border border-sky-200/70 text-[10px] font-black tracking-[0.2em] text-white shadow">v0.0.4</span>
+          <span className="text-[11px] font-black tracking-[0.18em] text-[#ffc21a]">{EDITION.name}</span>
           <button
             type="button"
             onClick={() => setShowNotes((v) => !v)}
@@ -129,6 +136,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStart
               <Play className="w-5 h-5 fill-white" /> Start game
             </button>
           )}
+          <SeasonOneMenu mainSave={save} seasonSave={seasonSave} item={item} onSkip={onSkipToSeason} onContinueSeason={onContinueSeason} />
           <button type="button" onClick={() => onSelectLevel(3)} className={`${item} bg-[#0a1238]/75 hover:bg-[#14225c]/90 text-white`}>
             <FlaskConical className="w-5 h-5 text-[#ffc21a]" />
             <span className="flex flex-col leading-tight">
@@ -149,7 +157,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStart
         <div className="title-note mt-3 flex items-start gap-2 text-[11px] leading-relaxed text-white/70 max-w-sm">
           <TabletSmartphone className="w-4 h-4 mt-0.5 shrink-0 text-sky-300" />
           <span>
-            Laid out for the 12.9″ iPad Pro in landscape. Play from the Home Screen for full screen. A Bluetooth controller <Gamepad2 className="inline w-3.5 h-3.5 -mt-0.5" /> works in play and in dialogue.
+            {EDITION.note} Controllers <Gamepad2 className="inline w-3.5 h-3.5 -mt-0.5" /> work too.
           </span>
         </div>
       </div>

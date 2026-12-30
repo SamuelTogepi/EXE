@@ -48,6 +48,8 @@ export class SkySystem {
   public overcast = 0;
   public label = 'Golden Hour';
   public night = 0;
+  /** Season 1 set pieces hold the city at night */
+  public holdNight = false;
   public veil = false;
   private cycleSeconds = 480;
 
@@ -233,7 +235,7 @@ export class SkySystem {
     const motes = this.rift.getObjectByName('riftMotes');
     if (motes) motes.rotation.z = Math.sin(time * 0.14) * 0.05;
 
-    const t = (time / this.cycleSeconds) % 1;
+    const t = this.holdNight ? 0.4 : (time / this.cycleSeconds) % 1;
     let i = 0;
     while (i < KEYS.length - 2 && t > KEYS[i + 1].t) i++;
     const a = KEYS[i];

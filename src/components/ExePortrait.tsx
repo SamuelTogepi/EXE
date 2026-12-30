@@ -3,7 +3,7 @@ import { renderPortraits } from '../engine3d/TitleScene';
 import { Expression, SpeakerId } from '../types/game';
 
 const BORDER: Record<SpeakerId, string> = {
-  exe: '#38bdf8', kira: '#34d399', pike: '#fbbf24', vex: '#e879f9', corvus: '#ef4444', civilian: '#fdba74', gus: '#94a3b8', null: '#c026d3', system: '#64748b', lan: '#fb923c',
+  exe: '#38bdf8', kira: '#34d399', pike: '#fbbf24', vex: '#e879f9', corvus: '#ef4444', civilian: '#fdba74', gus: '#94a3b8', null: '#c026d3', system: '#64748b', lan: '#fb923c', zx: '#fb7185',
 };
 let portraits: Map<string, string> | null = null;
 const waiting = new Set<() => void>();

@@ -41,17 +41,18 @@ export class TitleScene {
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = 'block';
     this.scene.fog = this.fog;
-    this.sky = new SkySystem(this.scene, quality);
+    const gq: 'low' | 'medium' | 'high' = quality === 'low' ? 'low' : quality === 'medium' ? 'medium' : 'high';
+    this.sky = new SkySystem(this.scene, gq);
     this.sun.castShadow = true;
     this.sun.position.set(-7, 11, 9);
-    this.sun.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
+    this.sun.shadow.mapSize.set(gq === 'high' ? 2048 : 1024, gq === 'high' ? 2048 : 1024);
     const sc = this.sun.shadow.camera;
     sc.left = sc.bottom = -4.5; sc.right = sc.top = 4.5; sc.far = 40;
     this.sun.shadow.bias = -0.0012;
     const rim = new THREE.DirectionalLight(0x6ac8ff, 0.85);
     rim.position.set(8, 6, -8);
     this.scene.add(this.sun, this.sun.target, rim, this.hemi, new THREE.AmbientLight(0xc2ccff, 0.5), this.rig.group, this.rig.cape.object);
-    this.atmosphere = new AtmosphereFX(this.scene, quality);
+    this.atmosphere = new AtmosphereFX(this.scene, gq);
     const lan = makeCharacter('lan');
     lan.group.position.set(1.22, 0, 0.52);
     lan.group.rotation.y = -0.46;
@@ -72,7 +73,7 @@ export class TitleScene {
       xf.push({ x: i * 25 + (rnd() - 0.5) * 9, z: -34 - r * 32 + (rnd() - 0.5) * 9, w: 14 + rnd() * 6, d: 14 + rnd() * 6, h, color: new THREE.Color(cols[Math.floor(rnd() * cols.length)]) });
     }
     const holder = new THREE.Scene();
-    this.city = addBuildings(holder, xf, [], quality);
+    this.city = addBuildings(holder, xf, [], gq);
     const g = new THREE.Group();
     g.add(...holder.children);
     g.position.y = -46;
@@ -170,6 +171,7 @@ const FRAMES: Partial<Record<SpeakerId, { kind: CharacterKind; y: number; d: num
   gus: { kind: 'gus', y: 0.72, d: 1.75, bg: ['#28465c', '#8fc4dc'] },
   civilian: { kind: 'citizen', y: 1.76, d: 1.6, bg: ['#7a3a16', '#ffa860'] },
   lan: { kind: 'lan', y: 1.68, d: 1.62, bg: ['#7c2d12', '#ff7a2e'] },
+  zx: { kind: 'zx_boss', y: 2.05, d: 2.25, bg: ['#471030', '#ff5f9e'] },
 };
 
 /** Renders every portrait once, then frees the GPU context (iPadOS limits how many can be alive). */
@@ -218,7 +220,7 @@ export function renderPortraits(): Map<string, string> {
     const f = FRAMES[k]!;
     const c = makeCharacter(f.kind);
     c.animate({ time: 1, dt: 1, move: 0, tell: 0, strike: 0 });
-    shoot(k, [c.group], f.y, f.d, k === 'corvus' ? -0.1 : 0.3, f.bg);
+    shoot(k, [c.group], f.y, f.d, k === 'corvus' || k === 'zx' ? -0.12 : 0.3, f.bg);
   });
   r.dispose();
   r.forceContextLoss();

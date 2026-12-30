@@ -1,12 +1,12 @@
 import { GameSettings } from '../types/game';
 
-export type MusicId = 'title' | 'explore' | 'corvus' | 'vex' | 'veil' | 'siege' | 'none';
+export type MusicId = 'title' | 'explore' | 'corvus' | 'vex' | 'veil' | 'siege' | 'season1' | 'zx' | 'none';
 type SfxId =
   | 'ui_click' | 'ui_hover' | 'victory' | 'defeat' | 'teleport' | 'synergy' | 'jump' | 'cape_lash' | 'chain'
   | 'pyro' | 'arctic' | 'absorb' | 'chrono' | 'blackhole' | 'charge_beam' | 'blast' | 'beam_fire'
   | 'scan' | 'melee' | 'melee_heavy' | 'dodge' | 'land' | 'land_heavy' | 'pickup' | 'shard' | 'cape_parry' | 'hit' | 'hurt'
   | 'step' | 'breach_open' | 'breach_seal' | 'rescue' | 'ring_pass' | 'ring_finish' | 'boss_roar' | 'stagger' | 'phase'
-  | 'pylon_zap' | 'pylon_online' | 'sigil_break' | 'pool_freeze' | 'lan_ping' | 'low_hp' | 'combo_up';
+  | 'pylon_zap' | 'pylon_online' | 'sigil_break' | 'pool_freeze' | 'lan_ping' | 'low_hp' | 'combo_up' | 'firework';
 
 // Scales per theme (Hz). Each theme also gets a bass root progression + drum feel.
 const SCALES: Record<Exclude<MusicId, 'none'>, number[]> = {
@@ -16,9 +16,13 @@ const SCALES: Record<Exclude<MusicId, 'none'>, number[]> = {
   vex: [196.0, 207.65, 233.08, 261.63, 311.13, 349.23, 392.0, 440.0],
   veil: [174.61, 207.65, 233.08, 261.63, 311.13, 349.23, 415.3, 466.16],
   siege: [164.81, 196.0, 220.0, 246.94, 293.66, 329.63, 392.0, 440.0],
+  // New Year's Update 2027 — bright, processional, uneasy underneath
+  season1: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25],
+  // Model ZX — warm stadium baritone curdling minor; perfect fourths, held arrogance
+  zx: [233.08, 261.63, 293.66, 349.23, 392.0, 466.16, 523.25, 587.33],
 };
 const BPM: Record<Exclude<MusicId, 'none'>, number> = {
-  title: 84, explore: 104, corvus: 132, vex: 98, veil: 76, siege: 118,
+  title: 84, explore: 104, corvus: 132, vex: 98, veil: 76, siege: 118, season1: 112, zx: 96,
 };
 const BASS_ROOTS: Record<Exclude<MusicId, 'none'>, number[]> = {
   title: [130.81, 116.54, 98.0, 146.83],
@@ -27,6 +31,8 @@ const BASS_ROOTS: Record<Exclude<MusicId, 'none'>, number[]> = {
   vex: [98.0, 92.5, 116.54, 103.83],
   veil: [87.31, 103.83, 116.54, 130.81],
   siege: [82.41, 98.0, 110.0, 123.47],
+  season1: [130.81, 164.81, 196.0, 146.83],
+  zx: [116.54, 123.47, 130.81, 98.0],
 };
 const PATTERNS: Record<Exclude<MusicId, 'none'>, number[]> = {
   title: [0, 2, 4, 5, 4, 2, 0, 4, 5, 4, 2, 0, 4, 7, 5, 4],
@@ -35,6 +41,8 @@ const PATTERNS: Record<Exclude<MusicId, 'none'>, number[]> = {
   vex: [0, 2, 4, 2, 5, 4, 2, 0, 3, 5, 7, 5, 4, 2, 0, 2],
   veil: [0, 3, 5, 3, 7, 5, 3, 0, 4, 2, 5, 7, 5, 3, 2, 0],
   siege: [0, 2, 0, 4, 0, 3, 2, 1, 0, 2, 4, 5, 4, 2, 3, 2],
+  season1: [0, 2, 4, 5, 4, 2, 0, 5, 7, 5, 4, 2, 5, 4, 2, 0],
+  zx: [0, 0, 3, 0, 4, 3, 2, 0, 5, 4, 3, 2, 0, 3, 4, 3],
 };
 
 class AudioManager {
@@ -50,8 +58,13 @@ class AudioManager {
   private intensity = 0.3;
   private targetIntensity = 0.3;
   private muted = false;
+  private masterVol = 1;
   private musicVol = 0.58;
   private sfxVol = 0.72;
+  private ambVol = 0.6;
+  private voiceVol = 0.85;
+  private ambGain: GainNode | null = null;
+  private voiceGain: GainNode | null = null;
   private unlocked = false;
   private step = 0;
   private bar = 0;
@@ -71,6 +84,10 @@ class AudioManager {
       this.master = this.ctx.createGain();
       this.musicGain = this.ctx.createGain();
       this.sfxGain = this.ctx.createGain();
+      this.ambGain = this.ctx.createGain();
+      this.voiceGain = this.ctx.createGain();
+      this.ambGain.connect(this.master);
+      this.voiceGain.connect(this.master);
       // Cheap generated-impulse reverb for space — music + select SFX feed it lightly
       this.verb = this.ctx.createConvolver();
       this.verb.buffer = this.makeImpulse(1.6, 2.2);
@@ -114,14 +131,42 @@ class AudioManager {
 
   applySettings(s: GameSettings) {
     this.muted = s.muted;
+    this.masterVol = s.masterVolume;
     this.musicVol = s.musicVolume;
     this.sfxVol = s.sfxVolume;
+    this.ambVol = s.ambienceVolume;
+    this.voiceVol = s.dialogueVolume;
     this.applyGains();
+  }
+
+  /** Dialogue tones: a short phrase per line, pitched and shaped per character. Not recorded speech. */
+  voice(speaker: string) {
+    const ctx = this.ctx;
+    if (!ctx || !this.voiceGain) return;
+    const [base, type, gap, steps] = (({
+      exe: [185, 'triangle', 0.07, [0, 3, 0, -2]], lan: [310, 'square', 0.055, [0, 4, 7, 4, 5]], kira: [350, 'sine', 0.065, [0, 2, 5]],
+      pike: [150, 'square', 0.075, [0, 5, -1, 4]], zx: [128, 'sawtooth', 0.1, [0, 7, 12]], vex: [230, 'sawtooth', 0.09, [0, 6, 1]],
+    }) as Record<string, [number, OscillatorType, number, number[]]>)[speaker] ?? [255, 'sine', 0.07, [0, 2, 0]];
+    steps.forEach((st, i) => {
+      const at = ctx.currentTime + i * gap;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.value = base * 2 ** (st / 12);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(type === 'sine' ? 0.5 : 0.25, at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + gap * 1.2);
+      o.connect(g).connect(this.voiceGain!);
+      o.start(at);
+      o.stop(at + gap * 1.3);
+    });
   }
 
   private applyGains() {
     if (!this.master || !this.musicGain || !this.sfxGain) return;
-    this.master.gain.value = this.muted ? 0 : 1;
+    this.master.gain.value = this.muted ? 0 : this.masterVol;
+    if (this.ambGain) this.ambGain.gain.value = this.ambVol * 0.7;
+    if (this.voiceGain) this.voiceGain.gain.value = this.voiceVol * 0.3;
     this.musicGain.gain.value = this.musicVol * 0.34;
     this.sfxGain.gain.value = this.sfxVol * 0.55;
   }
@@ -169,7 +214,7 @@ class AudioManager {
       hp.frequency.value = 380;
       this.rainGain = ctx.createGain();
       this.rainGain.gain.value = 0;
-      src.connect(lp).connect(hp).connect(this.rainGain).connect(this.sfxGain);
+      src.connect(lp).connect(hp).connect(this.rainGain).connect(this.ambGain ?? this.sfxGain);
       src.start();
     }
     this.rainGain.gain.setTargetAtTime(level * 0.12, ctx.currentTime, 0.6);
@@ -262,6 +307,7 @@ class AudioManager {
       case 'cape_lash': noise(0.12, 0.15, 'bandpass', 900, 0, 1.4); beep(180, 0.12, 'sawtooth', 0.09, 90); break;
       case 'chain': beep(220, 0.1, 'square', 0.1, 110); beep(440, 0.08, 'square', 0.07, 220, 0.05); noise(0.08, 0.08, 'highpass', 2000, 0.02); break;
       case 'pyro': beep(140, 0.22, 'sawtooth', 0.15, 70); noise(0.22, 0.16, 'lowpass', 900); thump(90, 0.2, 0.12); break;
+      case 'firework': beep(500, 0.35, 'sine', 0.04, 1500); thump(75, 0.4, 0.16, 0.35); noise(0.6, 0.07, 'bandpass', 2400, 0.36); break;
       case 'arctic': beep(980, 0.2, 'sine', 0.11, 420); beep(1400, 0.16, 'triangle', 0.07); noise(0.16, 0.08, 'highpass', 4000); break;
       case 'absorb': beep(180, 0.28, 'sine', 0.11, 520); beep(520, 0.2, 'sine', 0.07, 900, 0.18); break;
       case 'chrono': beep(660, 0.4, 'sine', 0.09, 220); beep(330, 0.4, 'triangle', 0.07); beep(165, 0.5, 'sine', 0.08, 110, 0.05); break;
