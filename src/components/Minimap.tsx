@@ -89,24 +89,48 @@ export const Minimap: React.FC<MinimapProps> = ({ world, rects, size = 150, full
       g.fill();
     }
 
-    // District landmarks
+    // District landmarks + labels (full map)
     const spire = project(0, -105);
     g.strokeStyle = 'rgba(232,121,249,0.7)';
     g.lineWidth = 1.5;
     g.beginPath(); g.arc(spire[0], spire[1], 30 * scale, 0, Math.PI * 2); g.stroke();
+    if (full) {
+      // Every other district already has a checkpoint with its name on it
+      const districts: Array<[string, number, number, string]> = [
+        ['FRACTURE SPIRE', 0, -105, 'rgba(232,121,249,0.95)'],
+      ];
+      g.font = '900 9px Inter, system-ui, sans-serif';
+      g.textAlign = 'center';
+      for (const [label, x, z, col] of districts) {
+        const [sx, sy] = project(x, z);
+        g.fillStyle = 'rgba(2,6,18,0.65)';
+        const w = g.measureText(label).width + 10;
+        g.fillRect(sx - w / 2, sy - 8, w, 14);
+        g.fillStyle = col;
+        g.fillText(label, sx, sy + 3);
+      }
+      g.textAlign = 'left';
+      // North arrow
+      g.fillStyle = '#94a3b8';
+      g.font = '900 11px Inter, system-ui, sans-serif';
+      g.fillText('▲ N', 8, 16);
+    }
 
-    // Markers
+    // Markers: the ones that matter right now breathe
+    const pulse = 1 + Math.sin(performance.now() / 280) * 0.18;
     for (const m of world.markers) {
       const st = MARKER_STYLE[m.kind];
       let [sx, sy] = project(m.x, m.z);
-      if (!full && m.kind === 'objective') {
+      const hot = m.kind === 'objective' || m.kind === 'breach' || m.kind === 'boss';
+      if (!full && (m.kind === 'objective' || m.kind === 'boss')) {
         const dx = sx - half;
         const dy = sy - half;
         const d = Math.hypot(dx, dy);
         if (d > half - 8) { sx = half + (dx / d) * (half - 8); sy = half + (dy / d) * (half - 8); }
       }
       if (sx < -6 || sy < -6 || sx > size + 6 || sy > size + 6) continue;
-      const r = st.r * (full ? 1.25 : 1);
+      const r = st.r * (full ? 1.25 : 1) * (hot ? pulse : 1);
+      if (hot) { g.fillStyle = `${st.color}33`; g.beginPath(); g.arc(sx, sy, r * 2.1, 0, Math.PI * 2); g.fill(); }
       g.fillStyle = m.kind === 'checkpoint' && m.active ? '#34d399' : st.color;
       g.strokeStyle = 'rgba(5,8,20,0.9)';
       g.lineWidth = 1.2;
@@ -116,7 +140,8 @@ export const Minimap: React.FC<MinimapProps> = ({ world, rects, size = 150, full
       } else g.arc(sx, sy, r, 0, Math.PI * 2);
       g.fill();
       g.stroke();
-      if (full && (m.kind === 'checkpoint' || m.kind === 'npc') && m.label) {
+      // Small maps only name the places you can travel to, so labels stay readable
+      if (full && m.label && (size >= 360 ? m.kind === 'checkpoint' || m.kind === 'npc' : m.kind === 'checkpoint' && m.active)) {
         g.font = '700 10px Inter, system-ui, sans-serif';
         g.fillStyle = '#e2e8f0';
         g.fillText(m.label, sx + 7, sy + 3);

@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { BookOpen, FlaskConical, Play, RotateCcw, Settings } from 'lucide-react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { BookOpen, FlaskConical, Gamepad2, Play, RotateCcw, Settings, Swords, TabletSmartphone, Zap } from 'lucide-react';
 import { CHAPTERS, LAST_STAGE } from '../data/campaign';
 import { TitleScene } from '../engine3d/TitleScene';
 import { GameSettings, SaveData } from '../types/game';
@@ -14,6 +14,14 @@ interface TitleScreenProps {
   onOpenSettings: () => void;
 }
 
+const PATCH_NOTES = [
+  'Rain that soaks the streets. Volt arcs further in it, fire burns out faster',
+  'Elite Riftborn: Swift, Volatile and Commander, each fought differently',
+  'Noodle Run: deliver hot bowls across the rooftops of Harborlight',
+  'Rebuilt streets: shop interiors, street furniture, lamplight and neon',
+  'Six more trapped citizens, boss dialogue and combo ranks from D to SSS',
+];
+
 export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStartNew, onContinue, onSelectLevel, onOpenCodex, onOpenSettings }) => {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -23,22 +31,74 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStart
   }, [quality]);
 
   const [confirmNew, setConfirmNew] = React.useState(false);
+  const [showNotes, setShowNotes] = React.useState(false);
   const chapter = CHAPTERS[Math.min(save?.campaign?.stage ?? 0, LAST_STAGE)].title;
   const item = 'w-full text-left px-5 py-3 rounded-xl font-extrabold text-[15px] flex items-center gap-3 transition active:scale-[0.98]';
+
+  const shards = useMemo(() => Array.from({ length: 14 }).map((_, i) => ({
+    left: `${(i * 71) % 100}%`,
+    size: 6 + ((i * 37) % 10),
+    dur: `${9 + ((i * 53) % 12)}s`,
+    delay: `${-((i * 29) % 14)}s`,
+    color: i % 3 === 0 ? '#38bdf8' : i % 3 === 1 ? '#e879f9' : '#fbbf24',
+  })), []);
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#8a6fc0]">
       <div ref={host} className="absolute inset-0" />
-      <div className="absolute inset-y-0 left-0 w-[58%] max-w-[720px] bg-gradient-to-r from-[#0a1238]/85 via-[#0a1238]/50 to-transparent pointer-events-none" />
+      {/* Floating aether shards */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        {shards.map((s, i) => (
+          <span
+            key={i}
+            className="drift-shard"
+            style={{
+              left: s.left, width: s.size, height: s.size,
+              background: s.color, clipPath: 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)',
+              boxShadow: `0 0 12px ${s.color}`,
+              animationDuration: s.dur, animationDelay: s.delay,
+            }}
+          />
+        ))}
+      </div>
+      {/* Readability gradients */}
+      <div className="absolute inset-y-0 left-0 w-[62%] max-w-[760px] bg-gradient-to-r from-[#0a1238]/90 via-[#0a1238]/55 to-transparent pointer-events-none" />
+      <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#060a16]/80 to-transparent pointer-events-none" />
 
-      <div className="relative z-10 h-full safe-top safe-bottom safe-x flex flex-col justify-center px-8 sm:px-12 w-full max-w-[470px]">
+      <div className="title-menu relative z-10 h-full safe-top safe-bottom safe-x flex flex-col justify-center px-8 sm:px-12 w-full max-w-[500px]">
         <h1 className="font-display rise-in leading-none">
-          <span className="block text-[104px] sm:text-[128px] tracking-tight text-white" style={{ textShadow: '0 5px 0 #0f83ea, 0 10px 0 #071038, 0 18px 40px rgba(7,16,56,0.6)' }}>EXE</span>
+          <span
+            className="exe-logo-shine block text-[104px] sm:text-[132px] tracking-tight"
+            style={{ filter: 'drop-shadow(0 5px 0 #0f83ea) drop-shadow(0 10px 0 #071038) drop-shadow(0 18px 40px rgba(7,16,56,0.6))' }}
+          >
+            EXE
+          </span>
           <span className="block text-[26px] tracking-[0.18em] text-[#ffc21a] mt-5" style={{ textShadow: '0 3px 0 #071038' }}>VEILBREAKER</span>
         </h1>
-        <p className="rise-in mt-3 mb-7 text-[15px] font-semibold text-white/90" style={{ animationDelay: '80ms' }}>
-          Halcyon City has a crack in its sky. You came out of it.
+        <p className="rise-in mt-3 mb-4 text-[15px] font-semibold text-white/95 leading-snug" style={{ animationDelay: '80ms' }}>
+          Halcyon City has a crack in its sky. You came out of it. Lan Hikari has your six — zero powers, full nerve.
         </p>
+        <div className="rise-in mb-5 flex flex-wrap items-center gap-2" style={{ animationDelay: '110ms' }}>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#0f83ea]/90 border border-sky-200/70 text-[10px] font-black tracking-[0.2em] text-white shadow">v0.0.2</span>
+          <span className="text-[11px] font-black tracking-[0.18em] text-[#ffc21a]">SUPERHERO OPEN WORLD · LEVEL 2</span>
+          <button
+            type="button"
+            onClick={() => setShowNotes((v) => !v)}
+            className="px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[10px] font-black tracking-[0.14em] text-white transition"
+          >
+            {showNotes ? 'HIDE PATCH NOTES' : '★ WHAT’S NEW'}
+          </button>
+        </div>
+
+        {showNotes && (
+          <ul className="title-notes rise-in mb-4 rounded-2xl bg-[#0a1238]/85 border border-sky-400/30 backdrop-blur-md px-4 py-3 space-y-1.5 text-[12px] font-semibold text-sky-100">
+            {PATCH_NOTES.map((n, i) => (
+              <li key={i} className="flex items-start gap-2">
+                <Zap className="w-3.5 h-3.5 mt-0.5 text-amber-300 shrink-0" />{n}
+              </li>
+            ))}
+          </ul>
+        )}
 
         <nav className="rise-in space-y-2.5" style={{ animationDelay: '160ms' }}>
           {save ? (
@@ -65,7 +125,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStart
               )}
             </>
           ) : (
-            <button type="button" onClick={onStartNew} className={`${item} bg-[#0f83ea] hover:bg-[#2b98f7] text-white shadow-[0_5px_0_#0a4fa8]`}>
+            <button type="button" onClick={onStartNew} className={`${item} bg-[#0f83ea] hover:bg-[#2b98f7] text-white shadow-[0_5px_0_#0a4fa8] exe-glow`}>
               <Play className="w-5 h-5 fill-white" /> Start game
             </button>
           )}
@@ -81,7 +141,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ save, quality, onStart
             <button type="button" onClick={onOpenSettings} className={`${item} bg-[#0a1238]/75 hover:bg-[#14225c]/90 text-white`}><Settings className="w-5 h-5" /> Settings</button>
           </div>
         </nav>
-        {save && save.bestScore > 0 && <p className="mt-5 text-sm font-semibold text-white/80">Best score {save.bestScore.toLocaleString()}</p>}
+        {save && save.bestScore > 0 && (
+          <p className="mt-4 text-sm font-semibold text-white/80 flex items-center gap-2">
+            <Swords className="w-4 h-4 text-amber-300" /> Best score {save.bestScore.toLocaleString()}
+          </p>
+        )}
+        <div className="title-note mt-3 flex items-start gap-2 text-[11px] leading-relaxed text-white/70 max-w-sm">
+          <TabletSmartphone className="w-4 h-4 mt-0.5 shrink-0 text-sky-300" />
+          <span>
+            Laid out for the 12.9″ iPad Pro in landscape. Play from the Home Screen for full screen. A Bluetooth controller <Gamepad2 className="inline w-3.5 h-3.5 -mt-0.5" /> works in play and in dialogue.
+          </span>
+        </div>
       </div>
     </div>
   );

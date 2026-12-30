@@ -6,7 +6,9 @@ import "@fontsource/exo-2/latin-800.css";
 import "./index.css";
 import App from "./App";
 
-createRoot(document.getElementById("root")!).render(
+const supportsWebGL2 = !!document.createElement("canvas").getContext("webgl2");
+
+if (supportsWebGL2) createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
   </StrictMode>

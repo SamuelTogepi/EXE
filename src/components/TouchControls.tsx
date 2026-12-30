@@ -90,9 +90,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
   const stickZone = (
     <div
-      className="pointer-events-auto flex flex-col items-center gap-2 touch-none-strict"
+      className="touch-stick-zone pointer-events-auto flex flex-col items-center gap-2 touch-none-strict"
       style={{
-        transform: `scale(${settings.touchScale})`,
+        transform: `scale(calc(${settings.touchScale} * var(--hud-fit, 1)))`,
         transformOrigin: settings.leftHanded ? 'bottom right' : 'bottom left',
         opacity: settings.touchOpacity,
       }}
@@ -145,9 +145,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
   const actionZone = (
     <div
-      className="pointer-events-auto flex flex-col items-end gap-2.5 touch-none-strict"
+      className="touch-action-zone pointer-events-auto flex flex-col items-end gap-2.5 touch-none-strict"
       style={{
-        transform: `scale(${settings.touchScale})`,
+        transform: `scale(calc(${settings.touchScale} * var(--hud-fit, 1)))`,
         transformOrigin: settings.leftHanded ? 'bottom left' : 'bottom right',
         opacity: settings.touchOpacity,
       }}

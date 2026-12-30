@@ -1,56 +1,52 @@
-# EXE: Veilbreaker *(working subtitle)*
+# EXE: Veilbreaker (v0.0.2)
 
-A 3D open-world superhero action-adventure starring EXE, built for the iPad Pro as an installable web app.
+A 3D open-world superhero action-adventure built with React, TypeScript, Vite and Three.js.
 
-- Deadline: May 14, 2027
-- Built with React, Vite, Tailwind, TypeScript and Three.js. All models, textures, music and sound effects are generated in code.
-- More: [design](docs/GAME-DESIGN.md), [story](docs/STORY-BIBLE.md), [test report](docs/QA-REPORT.md)
+## Before you push this
 
-## Run it
+- **Restore your music.** `src/engine/` was never uploaded to GitHub, so `AudioManager.ts` here is a stand-in.
+  Copy your original `AudioManager.ts` (and `SaveManager.ts`, to keep old saves) over the files in `src/engine/`.
+  Leave `Sound.ts` alone: it maps newer sound names onto whatever your original has, so nothing breaks.
+- **Character rights.** EXE and Lan Hikari are Capcom's characters. The project owner has permission to use them. Keep that
+  permission in writing, check that it covers a free public download, and add any credit line Capcom asks for.
+
+## New in v0.0.2
+
+- **City:** streets drawn per pixel (sharp up close, wet in the rain), shops and flats you can see into, awnings, neon signs,
+  balconies, street furniture, lamplight, a rebuilt Harborlight Market, Relay and Spire arena, and blocks out to the horizon.
+- **Weather:** showers roll in and out. Volt reaches eight enemies instead of five in the rain; fire burns half as long.
+- **Elite Riftborn** (from chapter 3): Commander, Volatile and Swift.
+- **Noodle Run:** timed rooftop deliveries from Marisol's stand in Harborlight Market (after chapter 1).
+- **Also:** twelve named citizens to rescue, bosses that talk mid-fight, combo ranks, fast-travel buttons, a loading screen.
+
+## Run and test
+
 ```bash
 npm install
-npm run dev      # play locally
-npm run build    # output in dist/
+npm run dev                        # play locally
+npm run build                      # output in dist/
+
+node --test tests/nav.test.mjs tests/sound.test.mjs   # navigation, aiming, audio swap
+
+# Browser tests need Playwright installed somewhere, e.g.:
+#   npm install --prefix /tmp/pw playwright && npx --prefix /tmp/pw playwright install chromium
+PW_ROOT=/tmp/pw node tests/smoke.mjs      # world audit, combat, elites, weather, deliveries, boss arenas
+PW_ROOT=/tmp/pw node tests/campaign.mjs   # plays all 11 chapters from New Game
 ```
 
-## Put it on the iPad
-1. Upload the contents of `dist/` to any web host that uses **https**.
-2. Open the address in Safari, tap Share, then **Add to Home Screen**.
-3. Launch it from the Home Screen in landscape. After one online start it should also open offline.
+The browser tests drive the engine directly with invulnerability on. They check that nothing breaks and the story
+can be finished, not difficulty, frame rate or how it feels in your hands.
 
-This is a web app, not an App Store app.
+## Play it on your iPad
+
+**Home Screen (works today):** upload `dist/` to any https host, open it in Safari, Share, Add to Home Screen.
+
+**Sideloaded IPA (not yet tried):** push to GitHub, open Actions, run "Build unsigned iOS IPA", download the
+artifact and sign it with your sideloading tool.
+
+Needs **iOS / iPadOS 16.4 or newer**. iOS 11 and 12 cannot run it: the 3D engine needs WebGL2, and the interface needs a recent Safari.
 
 ## Controls
-| Action | Keyboard | iPad | Controller |
-|---|---|---|---|
-| Move / look | WASD / drag mouse | Left stick / drag | Sticks |
-| Jump, glide, wall-run | Space (hold) | JUMP (hold) | A / ✕ |
-| Strike, or slam in mid-air | J | STRIKE | X / □ |
-| Blast, hold for beam | K | BLAST | RB / R1 |
-| Dodge | L | DODGE | B / ○ |
-| Cape guard, or descend in flight | Shift | CAPE | LB / L1 |
-| Cape lash | C, or strike while guarding | LASH | Right stick click |
-| Scan | E | SCAN | LT / L2 |
-| Talk, rescue, enter | F | Yellow button | Y / △ |
-| Quick powers | 1–4 | Four slots | D-pad |
-| All powers | Q | POWERS | RT / R2 |
-| Map and pause | M / Esc | Pause | Menu |
 
-## Code map
-```
-src/App.tsx                  sessions, HUD, input, dialogue
-src/engine3d/Game3D.ts       movement, combat, powers, enemies, bosses, missions
-src/engine3d/ExeModel.ts     EXE's model, faces and animation
-src/engine3d/CapeCloth.ts    cape cloth simulation
-src/engine3d/Characters.ts   allies, enemies, bosses
-src/engine3d/ToonKit.ts      cel shading and ink outlines
-src/engine3d/WorldBuilder.ts city layout and collision
-src/engine3d/CityVisuals.ts  building shader, billboards, traffic, pedestrians
-src/engine3d/Landmarks.ts    Plaza, Skyway, Relay, Spire
-src/engine3d/Veil.ts         the Seam dimension
-src/engine3d/Hazards.ts      boss area attacks
-src/engine3d/TitleScene.ts   live title screen and portraits
-src/engine/AudioManager.ts   music and sound effects
-src/data/                    powers, story, chapters, upgrades
-tests/                       bot.js plays the game; e2e.mjs checks everything
-```
+WASD / left stick move, drag to look, Space jump and glide, J strike, K blast (hold for beam), L dodge,
+Shift cape, E scan, F interact, T or tap Lan's card to make him wait or follow, 1-4 powers, Q wheel, M map.

@@ -81,6 +81,131 @@
 }
 .rise-in { animation: riseIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
+/* ---------- v0.0.2 AAA presentation layer ---------- */
+
+/* Title logo shine sweep */
+@keyframes logoShine {
+  0% { background-position: -200% 0; }
+  60%, 100% { background-position: 200% 0; }
+}
+.exe-logo-shine {
+  background: linear-gradient(110deg, #fff 30%, #bfe9ff 42%, #fff 50%, #fff 62%, #8fd6ff 74%, #fff 86%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: logoShine 5.5s ease-in-out infinite;
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.float-slow { animation: floatSlow 5s ease-in-out infinite; }
+
+@keyframes driftShard {
+  0% { transform: translateY(0) rotate(0deg); opacity: 0; }
+  12% { opacity: 0.9; }
+  88% { opacity: 0.7; }
+  100% { transform: translateY(-110vh) rotate(340deg); opacity: 0; }
+}
+.drift-shard {
+  position: absolute;
+  bottom: -40px;
+  animation: driftShard linear infinite;
+  pointer-events: none;
+}
+
+@keyframes comboPop {
+  0% { transform: scale(1.6); }
+  100% { transform: scale(1); }
+}
+.combo-pop { animation: comboPop 0.18s ease-out; }
+
+@keyframes bossCardIn {
+  0% { opacity: 0; transform: translateY(-18px) scale(0.96); letter-spacing: 0.6em; }
+  60% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 1; letter-spacing: 0.18em; }
+}
+.boss-card-in { animation: bossCardIn 0.9s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+
+@keyframes bannerSweep {
+  0% { opacity: 0; transform: scaleX(0.6); filter: blur(6px); }
+  25% { opacity: 1; transform: scaleX(1); filter: blur(0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: scaleY(0.9); }
+}
+
+@keyframes toastSlide {
+  0% { opacity: 0; transform: translateX(30px); }
+  12% { opacity: 1; transform: none; }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-6px); }
+}
+.toast-slide { animation: toastSlide 2.8s ease-out both; }
+
+@keyframes lowHpPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+.low-hp-pulse { animation: lowHpPulse 1s ease-in-out infinite; }
+
+@keyframes chargeThrob {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.45); }
+}
+.charge-throb { animation: chargeThrob 0.5s ease-in-out infinite; }
+
+/* Cinematic letterbox bars */
+.cine-bar {
+  transition: height 0.45s cubic-bezier(0.3, 0.8, 0.3, 1);
+  background: #02040c;
+}
+
+/* Heaven mode rainbow border */
+@keyframes heavenSpin {
+  0% { filter: hue-rotate(0deg); }
+  100% { filter: hue-rotate(360deg); }
+}
+.heaven-border {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(#070f24, #070f24) padding-box,
+    linear-gradient(120deg, #fbbf24, #f472b6, #38bdf8, #a3e635, #fbbf24) border-box;
+  animation: heavenSpin 3s linear infinite;
+}
+
+/* Damage ghost bar (white trailing damage) */
+.ghost-bar {
+  transition: width 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);
+  transition-delay: 0.35s;
+}
+
+/* Cooldown radial sweep for power slots */
+.cd-sweep {
+  background: conic-gradient(rgba(2, 6, 18, 0.82) var(--cd, 0%), transparent 0);
+}
+
+/* Phones in landscape: shrink each HUD corner toward its own edge so nothing overlaps */
+@media (max-height: 520px) {
+  .hud-left { transform: scale(0.74); transform-origin: top left; }
+  .hud-right { transform: scale(0.72); transform-origin: top right; }
+  .touch-stick-zone, .touch-action-zone { --hud-fit: 0.74; }
+  .hud-center { top: 66px; transform: scale(0.78); transform-origin: top center; }
+  .hud-banner { top: 44%; zoom: 0.6; }
+  /* Tutorial hints sit in the gap between the stick and the buttons */
+  .hud-hint { bottom: 12px; }
+  .hud-hint > div { font-size: 12px; padding: 6px 12px; max-width: 42vw; text-align: center; }
+  .title-notes { position: fixed; top: 18px; right: 18px; width: 470px; z-index: 30; }
+  .title-menu { zoom: 0.68; }
+  .title-note { display: none; }
+}
+
+/* M1 12.9" iPad Pro landscape: room to breathe, slightly larger touch type */
+@media (min-width: 1300px) and (min-height: 900px) {
+  .hud-left .hp-label { font-size: 12px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .rise-in, .exe-glow { animation: none; }
+  .rise-in, .exe-glow, .float-slow, .drift-shard, .exe-logo-shine { animation: none; }
 }

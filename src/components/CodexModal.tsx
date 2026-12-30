@@ -163,6 +163,18 @@ export const CodexModal: React.FC<CodexModalProps> = ({ collectedLore, onClose }
 
           {tab === 'combos' && (
             <div className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {[
+                  { name: 'COMMANDER', color: '#ffd34d', how: 'Gold tethers mark the enemies it protects: they take 40% less damage. Beat it first and the pack is stunned.' },
+                  { name: 'VOLATILE', color: '#ff7a3c', how: 'Explodes just after it falls, hurting everyone in the ring, Riftborn included. Finish it in a crowd, then get out.' },
+                  { name: 'SWIFT', color: '#5fe8ff', how: 'Moves and attacks about a third faster. Freeze it, chain it, or make it miss.' },
+                ].map((c) => (
+                  <div key={c.name} className="rounded-2xl border bg-slate-900/80 p-4" style={{ borderColor: `${c.color}66` }}>
+                    <h3 className="text-sm font-black mb-1" style={{ color: c.color }}>Elite: {c.name}</h3>
+                    <p className="text-xs text-slate-300 leading-relaxed">{c.how}</p>
+                  </div>
+                ))}
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {[
                   { name: 'UMBRAL AMBUSH', combo: 'Shadow Blink, then strike or blast', effect: 'Bonus damage from the shadows.', color: '#818cf8' },
@@ -171,7 +183,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ collectedLore, onClose }
                   { name: 'AETHER COUNTER', combo: 'Raise the cape just as a shot lands', effect: 'Reflects it and makes your next beam free.', color: '#38bdf8' },
                   { name: 'PERFECT DODGE', combo: 'Dodge in the last instant before a hit', effect: 'Time slows and your next beam is free.', color: '#7fe9ff' },
                   { name: 'EVENT HORIZON', combo: 'Chrono, then Black Hole inside the bubble', effect: 'A bigger, longer singularity.', color: '#c084fc' },
-                  { name: 'CHAIN LIGHTNING', combo: 'Volt with three or more enemies close together', effect: 'Leaps between up to five and shorts out shields.', color: '#ffe14d' },
+                  { name: 'CHAIN LIGHTNING', combo: 'Volt with three or more enemies close together', effect: 'Leaps between up to five and shorts out shields. In the rain it reaches eight.', color: '#ffe14d' },
                   { name: 'ANCHOR BREAK', combo: 'Scan while a boss is teleporting', effect: 'Pins him and leaves him staggered.', color: '#f59e0b' },
                 ].map((c) => (
                   <div key={c.name} className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
@@ -232,7 +244,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({ collectedLore, onClose }
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {WORLD_BIBLE.cast.map((char) => (
                   <div key={char.id} className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 flex gap-3.5 items-start">
-                    <CharacterPortrait speaker={char.id as 'exe' | 'kira' | 'pike' | 'vex'} expression="smirk" size={60} />
+                    <CharacterPortrait speaker={char.id as 'exe' | 'kira' | 'pike' | 'vex' | 'lan' | 'corvus'} expression="smirk" size={60} />
                     <div>
                       <h4 className="text-sm font-black text-white">{char.name}</h4>
                       <div className="text-[11px] font-bold text-sky-300 mb-1">{char.role}</div>
@@ -278,9 +290,9 @@ export const CodexModal: React.FC<CodexModalProps> = ({ collectedLore, onClose }
             <div className="space-y-4">
               <div className="rounded-2xl border border-amber-400/40 bg-amber-950/20 p-4 text-xs text-amber-100 leading-relaxed">
                 <strong className="text-amber-300 block mb-1">What has been tested</strong>
-                An automated player finished all 12 chapters from a new save using only the stick and buttons: no teleporting, no cheats.
-                That proves the game can be completed. It does not prove it is fun or fair for a person, and it ran on a desktop browser, not an iPad.
-                <strong> Still untested:</strong> a real 10.5&quot; iPad Pro (frame rate, thumb comfort, Home Screen install, offline start), a real controller, and human play for difficulty.
+                An automated test plays all 11 story chapters in order from a new save. It jumps between locations and cannot be hurt, so it shows the story can be finished, not how hard or fun it is.
+                Separate tests cover enemy pathfinding, elites, weather, deliveries and the boss arenas, all in a desktop browser.
+                <strong> Still untested:</strong> any real iPad or iPhone (frame rate, heat, thumb comfort, Home Screen install, offline start), a real controller, and human play for difficulty.
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

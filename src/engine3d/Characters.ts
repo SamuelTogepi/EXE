@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { ExeAnim, ExeLook, ExeRig, HERO_LOOK, idleAnim, NULL_LOOK } from './ExeModel';
-import { ball, cone, crownPatch, cyl, lathe, loft, loopTube, PartBuilder, pill, rbox, ring, toonGradient, toonMat } from './ToonKit';
+import { applyRimLight, ball, cone, crownPatch, cyl, lathe, loft, loopTube, PartBuilder, pill, rbox, ring, toonGradient, toonMat } from './ToonKit';
 
-export type CharacterKind = 'skirmisher' | 'sentinel' | 'warden' | 'wisp' | 'brute' | 'vex_boss' | 'corvus_boss' | 'null_boss' | 'drum_boss' | 'echo' | 'kira' | 'pike' | 'gus' | 'citizen';
+export type CharacterKind = 'skirmisher' | 'sentinel' | 'warden' | 'wisp' | 'brute' | 'vex_boss' | 'corvus_boss' | 'null_boss' | 'drum_boss' | 'echo' | 'kira' | 'pike' | 'gus' | 'citizen' | 'lan';
 
 export interface CharAnim {
   time: number;
@@ -43,7 +43,7 @@ const damp = (g: THREE.Object3D, x: number, y: number, z: number, k: number) => 
 // ================= Riftborn =================
 function skirmisher(): Character {
   const group = new THREE.Group();
-  const mat = toonMat();
+  const mat = toonMat({}, { color: 0xff55dd, strength: 0.48, power: 2.5 });
   const body = bone(group, 0, 0.92, 0);
   body.add(new PartBuilder()
     .add(ball(0.4), RIFT, { s: [1, 1.05, 1.15], p: [0, 0.1, -0.05] })
@@ -97,7 +97,7 @@ function skirmisher(): Character {
 
 function sentinel(): Character {
   const group = new THREE.Group();
-  const mat = toonMat();
+  const mat = toonMat({}, { color: 0xff4477, strength: 0.46, power: 2.6 });
   const core = bone(group, 0, 1.45, 0);
   core.add(new PartBuilder()
     .add(ball(0.46, 20, 16), BONE)
@@ -128,7 +128,7 @@ function sentinel(): Character {
 
 function warden(): Character {
   const group = new THREE.Group();
-  const mat = toonMat();
+  const mat = toonMat({}, { color: 0xffb340, strength: 0.44, power: 2.6 });
   const STEEL = 0x5d6c98;
   const body = bone(group, 0, 1.05, 0);
   body.add(new PartBuilder()
@@ -216,7 +216,7 @@ function wisp(): Character {
 
 function brute(): Character {
   const group = new THREE.Group();
-  const mat = toonMat();
+  const mat = toonMat({}, { color: 0xff8a2b, strength: 0.52, power: 2.4 });
   const HOT = 0xff8a2b;
   const body = bone(group, 0, 1.3, 0);
   body.add(new PartBuilder()
@@ -271,34 +271,63 @@ function brute(): Character {
 interface HumanLook { skin: number; top: number; bottom: number; shoe: number; eye: string; stern?: boolean; mask?: boolean }
 
 function humanFace(l: HumanLook): THREE.MeshToonMaterial {
+  const S = 512;
+  const k = 2;
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = S;
   const g = c.getContext('2d')!;
-  g.fillStyle = `#${l.skin.toString(16).padStart(6, '0')}`;
-  g.fillRect(0, 0, 256, 256);
+  const skinHex = `#${l.skin.toString(16).padStart(6, '0')}`;
+  g.fillStyle = skinHex;
+  g.fillRect(0, 0, S, S);
+  // Subtle anime blush
   for (const s of [1, -1]) {
-    const x = 128 + 40 * s;
-    g.fillStyle = '#fff';
-    g.beginPath(); g.ellipse(x, 142, 17, 23, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = l.eye;
-    g.beginPath(); g.ellipse(x - 2 * s, 144, 11, 19, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#0c0a1c';
-    g.beginPath(); g.ellipse(x - 2 * s, 145, 5, 10, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#fff';
-    g.beginPath(); g.arc(x + 4, 136, 4, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#1a1230';
-    g.lineCap = 'round';
-    g.lineWidth = 6;
-    g.beginPath(); g.moveTo(x - 18 * s, 124); g.quadraticCurveTo(x, 116, x + 20 * s, 124); g.stroke();
-    g.lineWidth = 5;
-    g.beginPath(); g.moveTo(x - 16 * s, l.stern ? 112 : 104); g.lineTo(x + 18 * s, l.stern ? 98 : 102); g.stroke();
+    const cg = g.createRadialGradient(256 + 100 * s, 355, 4, 256 + 100 * s, 355, 42);
+    cg.addColorStop(0, 'rgba(225, 110, 90, 0.16)');
+    cg.addColorStop(1, 'rgba(225, 110, 90, 0)');
+    g.fillStyle = cg;
+    g.fillRect(0, 290, S, 130);
   }
-  g.strokeStyle = '#6d2f1c';
-  g.lineWidth = 4;
-  g.beginPath(); g.moveTo(112, 194); g.quadraticCurveTo(130, l.stern ? 190 : 202, 148, 192); g.stroke();
+  for (const s of [1, -1]) {
+    const x = (128 + 40 * s) * k;
+    const y = 142 * k;
+    // Sclera
+    g.fillStyle = '#fff';
+    g.beginPath(); g.ellipse(x, y, 17.5 * k, 24 * k, 0, 0, Math.PI * 2); g.fill();
+    // Iris with subtle depth gradient
+    const ig = g.createLinearGradient(x, y - 20 * k, x, y + 20 * k);
+    ig.addColorStop(0, '#18101c');
+    ig.addColorStop(0.28, l.eye);
+    ig.addColorStop(1, l.eye);
+    g.fillStyle = ig;
+    g.beginPath(); g.ellipse(x - 1.5 * s * k, y + 2 * k, 11.5 * k, 19.5 * k, 0, 0, Math.PI * 2); g.fill();
+    // Pupil
+    g.fillStyle = '#090714';
+    g.beginPath(); g.ellipse(x - 1.5 * s * k, y + 3 * k, 5.2 * k, 10.5 * k, 0, 0, Math.PI * 2); g.fill();
+    // Double catchlight
+    g.fillStyle = '#fff';
+    g.beginPath(); g.arc(x + 4 * k, y - 6 * k, 4.5 * k, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(x - 4 * k, y + 10 * k, 2.2 * k, 0, Math.PI * 2); g.fill();
+    // Crisp anime upper lash & eyebrow
+    g.strokeStyle = '#18112c';
+    g.lineCap = 'round';
+    g.lineWidth = 6 * k;
+    g.beginPath(); g.moveTo(x - 18.5 * s * k, y - 18 * k); g.quadraticCurveTo(x, y - 27 * k, x + 20 * s * k, y - 17 * k); g.stroke();
+    g.lineWidth = 4.6 * k;
+    g.beginPath(); g.moveTo(x - 16 * s * k, (l.stern ? 112 : 103) * k); g.lineTo(x + 18 * s * k, (l.stern ? 98 : 101) * k); g.stroke();
+  }
+  // Subtle nose tick
+  g.strokeStyle = 'rgba(110,55,34,0.6)';
+  g.lineWidth = 2.5 * k;
+  g.lineCap = 'round';
+  g.beginPath(); g.moveTo(128 * k, 168 * k); g.lineTo(125 * k, 175 * k); g.lineTo(129 * k, 176 * k); g.stroke();
+  // Mouth
+  g.strokeStyle = '#622618';
+  g.lineWidth = 4 * k;
+  g.beginPath(); g.moveTo(112 * k, 194 * k); g.quadraticCurveTo(130 * k, (l.stern ? 190 : 204) * k, 148 * k, 192 * k); g.stroke();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshToonMaterial({ map: t, gradientMap: toonGradient() });
+  t.anisotropy = 4;
+  return applyRimLight(new THREE.MeshToonMaterial({ map: t, gradientMap: toonGradient() }), 0xffead4, 0.2, 3.2);
 }
 
 interface Human { group: THREE.Group; mat: THREE.MeshToonMaterial; hips: THREE.Group; torso: THREE.Group; head: THREE.Group; armL: THREE.Group; armR: THREE.Group; elbL: THREE.Group; elbR: THREE.Group; legL: THREE.Group; legR: THREE.Group }
@@ -376,6 +405,269 @@ function kira(): Character {
   h.elbL.rotation.x = -1.4;
   h.elbR.rotation.x = -0.25;
   return { group: h.group, mat: h.mat, animate: (a) => standIdle(h, a, [-0.45, 0.05]) };
+}
+
+function drawLanFace(): THREE.MeshToonMaterial {
+  const S = 512;
+  const k = 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  const skin = '#f4be96';
+  const skinShade = '#dc996e';
+  g.fillStyle = skin;
+  g.fillRect(0, 0, S, S);
+  // Subtle forehead shadow under sky-blue headband
+  g.fillStyle = skinShade;
+  g.fillRect(0, 0, S, 108 * k);
+  // Warm youthful cheek blush
+  for (const s of [1, -1]) {
+    const cg = g.createRadialGradient(256 + 98 * s, 344, 4, 256 + 98 * s, 344, 46);
+    cg.addColorStop(0, 'rgba(235, 118, 92, 0.2)');
+    cg.addColorStop(1, 'rgba(235, 118, 92, 0)');
+    g.fillStyle = cg;
+    g.fillRect(0, 280, S, 130);
+  }
+  // Big expressive chestnut-brown anime eyes matching uploaded Lan Hikari art
+  for (const s of [1, -1]) {
+    const x = (128 + 41 * s) * k;
+    const y = 144 * k;
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.ellipse(x, y, 20 * k, 27 * k, 0, 0, Math.PI * 2); g.fill();
+    const ig = g.createLinearGradient(x, y - 24 * k, x, y + 24 * k);
+    ig.addColorStop(0, '#2d160c');
+    ig.addColorStop(0.55, '#6b3822');
+    ig.addColorStop(1, '#a66238');
+    g.fillStyle = ig;
+    g.beginPath(); g.ellipse(x - 1.5 * s * k, y + 2 * k, 13 * k, 21.5 * k, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#180a05';
+    g.beginPath(); g.ellipse(x - 1.5 * s * k, y + 2 * k, 6.2 * k, 11 * k, 0, 0, Math.PI * 2); g.fill();
+    // Bright anime specular catchlights
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.ellipse(x + 4.5 * s * k, y - 8 * k, 5.2 * k, 6.4 * k, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(x - 4 * s * k, y + 10 * k, 2.5 * k, 0, Math.PI * 2); g.fill();
+    // Bold anime lashes & expressive brows
+    g.strokeStyle = '#1a0f0a';
+    g.lineCap = 'round';
+    g.lineWidth = 6.5 * k;
+    g.beginPath(); g.moveTo(x - 20 * s * k, y - 16 * k); g.quadraticCurveTo(x, y - 30 * k, x + 22 * s * k, y - 14 * k); g.stroke();
+    g.lineWidth = 5 * k;
+    g.beginPath(); g.moveTo(x - 17 * s * k, 106 * k); g.quadraticCurveTo(x, 96 * k, x + 19 * s * k, 104 * k); g.stroke();
+  }
+  // Small anime nose
+  g.strokeStyle = 'rgba(130, 68, 38, 0.72)';
+  g.lineWidth = 2.6 * k;
+  g.lineCap = 'round';
+  g.beginPath(); g.moveTo(128 * k, 172 * k); g.lineTo(126 * k, 178 * k); g.lineTo(130 * k, 179 * k); g.stroke();
+  // Friendly confident smile
+  g.strokeStyle = '#5a2416';
+  g.lineWidth = 4.2 * k;
+  g.beginPath(); g.moveTo(108 * k, 196 * k); g.quadraticCurveTo(128 * k, 210 * k, 148 * k, 195 * k); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return applyRimLight(new THREE.MeshToonMaterial({ map: t, gradientMap: toonGradient() }), 0xffdfb8, 0.28, 3.0);
+}
+
+/** Lan Hikari — completely rebuilt from the uploaded anime artwork. */
+function lan(): Character {
+  const group = new THREE.Group();
+  const mat = toonMat({}, { color: 0xffc688, strength: 0.36, power: 2.8 });
+  const SKIN = 0xf4be96;
+  const ORANGE = 0xff6e24;
+  const ORANGE_SHADE = 0xd94e14;
+  const WHITE = 0xf4f7fc;
+  const DARK = 0x202430;
+  const YELLOW = 0xffd028;
+  const BLUE_BAND = 0x45aef0;
+  const BLUE_DEEP = 0x1c78c8;
+  const HAIR = 0x62301a;
+  const HAIR_LIGHT = 0x824226;
+  const GOLD = 0xffc21a;
+  const RED = 0xe5202c;
+
+  // Compact heroic boyish proportions (matches twin brother EXE height!)
+  const hips = bone(group, 0, 0.9, 0);
+  const torso = bone(hips, 0, 0, 0);
+
+  // Horizontal quilted puffy orange vest with 5 sculpted padded baffles + high zip collar + dark backpack straps
+  const tb = new PartBuilder();
+  tb.add(lathe([[0.04, -0.06], [0.165, -0.04], [0.175, 0.04], [0.17, 0.44], [0.12, 0.5], [0.062, 0.54], [0.06, 0.62]], 1.15, 0.85), DARK);
+  // 5 distinct horizontal quilted orange vest baffles
+  const ribs: Array<[number, number, number]> = [
+    [0.01, 0.195, 0.058],
+    [0.105, 0.205, 0.06],
+    [0.205, 0.212, 0.062],
+    [0.305, 0.216, 0.06],
+    [0.4, 0.202, 0.056],
+  ];
+  for (const [ry, rw, rh] of ribs) {
+    tb.add(lathe([[rw * 0.86, ry - rh * 0.85], [rw, ry - rh * 0.3], [rw * 1.03, ry], [rw, ry + rh * 0.3], [rw * 0.86, ry + rh * 0.85]], 1.16, 0.88, 0, Math.PI * 2, 22), ORANGE);
+    tb.add(lathe([[rw * 0.99, ry - rh * 0.95], [rw * 0.99, ry - rh * 0.72]], 1.16, 0.88, 0, Math.PI * 2, 22, 0.002), ORANGE_SHADE, { flat: true });
+  }
+  // Puffy high orange collar around neck
+  tb.add(lathe([[0.095, 0.44], [0.115, 0.5], [0.11, 0.57], [0.088, 0.59]], 1.08, 1.02, 0, Math.PI * 2, 20), ORANGE);
+  // Center vertical zipper seam
+  tb.add(rbox(0.018, 0.58, 0.02, 0.004), DARK, { p: [0, 0.24, 0.196], flat: true });
+  tb.add(rbox(0.032, 0.04, 0.025, 0.006), 0xc8d2e6, { p: [0, 0.5, 0.202], flat: true });
+  // Backpack straps curving cleanly over shoulders onto vest front
+  tb.pair(() => rbox(0.058, 0.44, 0.045, 0.015), DARK, { p: [0.145, 0.27, 0.155], r: [-0.08, 0.12, -0.05] });
+  tb.pair(() => rbox(0.062, 0.09, 0.08, 0.02), DARK, { p: [0.15, 0.48, 0.04], r: [0.35, 0, 0] });
+  // Glowing cyan PET operator holo-badge clipped on chest strap
+  tb.add(rbox(0.045, 0.068, 0.02, 0.008), 0x38bdf8, { p: [-0.145, 0.3, 0.184], glow: true });
+  // Dark rounded backpack on Lan's back (signature from reference art!)
+  tb.add(rbox(0.32, 0.38, 0.17, 0.06, 2), DARK, { p: [0, 0.24, -0.22] });
+  tb.add(rbox(0.26, 0.14, 0.08, 0.03), 0x2e3548, { p: [0, 0.14, -0.3] });
+  tb.add(rbox(0.06, 0.025, 0.02, 0.005), 0x45aef0, { p: [0, 0.31, -0.31], glow: true, flat: true });
+  torso.add(tb.build(mat, 0.012));
+
+  // Head + custom anime face + spiky chestnut hair + sky-blue headband + PET emblem
+  const head = bone(torso, 0, 0.59, 0.015);
+  const hb = new PartBuilder();
+  hb.add(cyl(0.052, 0.058, 0.11, 10), SKIN, { p: [0, 0.01, 0] });
+  hb.add(ball(0.195, 22, 16), SKIN, { p: [0, 0.21, 0], s: [0.96, 1.08, 1.0] });
+  // Ears
+  hb.pair(() => ball(0.046, 10, 8), SKIN, { p: [0.188, 0.19, -0.015], s: [0.48, 0.95, 0.8] });
+  // Chestnut-brown hair cap + iconic asymmetrical spiky anime tufts shooting up & to the right (viewer's right / Lan's left)
+  hb.add(crownPatch(0.21, -0.2, 3.6, -1.52, 1.52, 18, 18), HAIR, { p: [0, 0.22, -0.015] });
+  hb.add(ball(0.205, 16, 12), HAIR, { p: [0, 0.24, -0.035], s: [1.03, 1.02, 1.02] });
+  // Asymmetrical tall spiky tufts matching uploaded Lan art
+  hb.add(cone(0.088, 0.36, 5), HAIR, { p: [-0.05, 0.44, -0.02], r: [-0.15, 0, 0.32] });
+  hb.add(cone(0.075, 0.32, 5), HAIR_LIGHT, { p: [0.06, 0.45, -0.04], r: [-0.28, 0, -0.45] });
+  hb.add(cone(0.085, 0.38, 5), HAIR, { p: [0.18, 0.36, -0.05], r: [-0.2, 0.15, -1.08] });
+  hb.add(cone(0.07, 0.29, 5), HAIR_LIGHT, { p: [0.19, 0.27, -0.09], r: [-0.35, 0.1, -1.32] });
+  hb.add(cone(0.065, 0.24, 5), HAIR, { p: [-0.17, 0.35, -0.06], r: [-0.25, -0.1, 0.85] });
+  // Sideburn spikes
+  hb.pair(() => cone(0.038, 0.16, 5), HAIR, { p: [0.175, 0.18, 0.08], r: [0.12, 0, -0.25] });
+
+  // Sky-blue headband wrapped tightly around forehead
+  hb.add(lathe([[0.212, 0.255], [0.222, 0.295], [0.222, 0.365], [0.212, 0.385]], 0.99, 1.05, 0, Math.PI * 2, 26), BLUE_BAND);
+  hb.add(lathe([[0.2225, 0.292], [0.2235, 0.305]], 0.99, 1.05, 0, Math.PI * 2, 26, 0.002), BLUE_DEEP, { flat: true });
+  // Knot at back of headband
+  hb.add(ball(0.055, 10, 8), BLUE_BAND, { p: [0, 0.31, -0.225] });
+
+  // Signature front PET/NetNavi emblem on headband (gold ring, red core, dark diagonal cut!)
+  hb.add(cyl(0.072, 0.076, 0.028, 22), GOLD, { p: [0, 0.326, 0.228], r: [Math.PI / 2 - 0.12, 0, 0] });
+  hb.add(cyl(0.05, 0.053, 0.022, 20), RED, { p: [0, 0.327, 0.241], r: [Math.PI / 2 - 0.12, 0, 0] });
+  hb.add(rbox(0.095, 0.009, 0.006, 0.002), 0x1a0808, { p: [0, 0.328, 0.254], r: [-0.12, 0, 0.72], flat: true });
+  hb.add(rbox(0.048, 0.008, 0.005, 0.002), 0x1a0808, { p: [0, 0.328, 0.254], r: [-0.12, 0, -0.82], flat: true });
+  head.add(hb.build(mat, 0.012));
+
+  // Animated fluttering headband cloth tails behind his head
+  const tailPivot = bone(head, 0, 0.305, -0.245);
+  tailPivot.add(new PartBuilder()
+    .add(loft([{ z: 0, w: 0.06, y0: -0.02, y1: 0.02 }, { z: -0.14, w: 0.09, y0: -0.05, y1: 0.01 }, { z: -0.26, w: 0.04, y0: -0.11, y1: -0.04 }], 8), BLUE_BAND, { p: [0.05, 0, 0], r: [0.1, 0.25, 0] })
+    .add(loft([{ z: 0, w: 0.055, y0: -0.02, y1: 0.02 }, { z: -0.12, w: 0.08, y0: -0.07, y1: -0.01 }, { z: -0.22, w: 0.035, y0: -0.13, y1: -0.06 }], 8), BLUE_DEEP, { p: [-0.05, -0.01, 0], r: [0.18, -0.22, 0] })
+    .build(mat, 0.01));
+
+  // Face shell with high-res anime texture
+  const fg = new THREE.SphereGeometry(0.198, 28, 20, 0, Math.PI, 0.65, 2.35);
+  const fp = fg.attributes.position as THREE.BufferAttribute;
+  const fuv = fg.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < fp.count; i++) {
+    let x = fp.getX(i) * 0.96;
+    let y = fp.getY(i) * 1.08;
+    const z = fp.getZ(i);
+    if (y < -0.06) { const c = Math.min(1, (-0.06 - y) / 0.15); x *= 1 - 0.34 * c * c; y -= 0.008 * c; }
+    fp.setXYZ(i, x, y, z);
+    fuv.setXY(i, x / 0.42 + 0.5, y / 0.42 + 0.5);
+  }
+  fg.computeVertexNormals();
+  const faceMesh = new THREE.Mesh(fg, drawLanFace());
+  faceMesh.position.set(0, 0.21, 0.008);
+  head.add(faceMesh);
+
+  // White long-sleeve arms with signature BLACK RECTANGULAR ELBOW PATCHES!
+  const arm = (s: 1 | -1): [THREE.Group, THREE.Group] => {
+    const u = bone(torso, 0.24 * s, 0.4, 0);
+    u.add(new PartBuilder()
+      .add(pill(0.064, 0.19), WHITE, { p: [0, -0.115, 0] })
+      // Shoulder sleeve puff
+      .add(ball(0.075, 10, 8), WHITE, { p: [0, 0, 0] })
+      .build(mat, 0.011));
+    const e = bone(u, 0, -0.24, 0);
+    e.add(new PartBuilder()
+      .add(pill(0.056, 0.17), WHITE, { p: [0, -0.1, 0] })
+      // Signature dark rectangular elbow patch on outer sleeve (matches uploaded image!)
+      .add(rbox(0.04, 0.115, 0.095, 0.012), DARK, { p: [0.048 * s, -0.02, -0.01] })
+      .add(rbox(0.09, 0.04, 0.09, 0.015), 0xd8e2f0, { p: [0, -0.2, 0] })
+      // Rounded youthful hand
+      .add(ball(0.056, 12, 10), SKIN, { p: [0, -0.255, 0.01], s: [0.95, 1.05, 1.0] })
+      .build(mat, 0.011));
+    return [u, e];
+  };
+  const [armL, elbL] = arm(1);
+  const [armR, elbR] = arm(-1);
+
+  // Black shorts with BRIGHT YELLOW VERTICAL SIDE STRIPES + chunky orange/black/white sneakers!
+  const leg = (s: 1 | -1) => {
+    const g = bone(hips, 0.105 * s, -0.02, 0);
+    const lb = new PartBuilder();
+    // Dark athletic shorts leg with crisp yellow side stripe
+    lb.add(lathe([[0.092, -0.34], [0.105, -0.16], [0.112, 0], [0.06, 0.04]], 1.02, 1.02), DARK);
+    lb.add(rbox(0.024, 0.31, 0.052, 0.008), YELLOW, { p: [0.102 * s, -0.17, 0], flat: true });
+    // Youthful leg calf/knee
+    lb.add(pill(0.062, 0.32), SKIN, { p: [0, -0.52, 0] });
+    // White sock cuff
+    lb.add(cyl(0.068, 0.065, 0.06, 12), WHITE, { p: [0, -0.68, 0] });
+    // Chunky orange high-top sneaker with black front zipper stripe & thick white sole!
+    lb.add(loft([
+      { z: -0.1, w: 0.14, y0: -0.85, y1: -0.69 },
+      { z: 0.02, w: 0.16, y0: -0.85, y1: -0.68 },
+      { z: 0.16, w: 0.165, y0: -0.85, y1: -0.75 },
+      { z: 0.22, w: 0.12, y0: -0.85, y1: -0.79 },
+    ]), ORANGE);
+    // Thick white rubber sole + black tread tip
+    lb.add(loft([
+      { z: -0.11, w: 0.15, y0: -0.895, y1: -0.84 },
+      { z: 0.05, w: 0.172, y0: -0.895, y1: -0.84 },
+      { z: 0.18, w: 0.175, y0: -0.895, y1: -0.83 },
+      { z: 0.235, w: 0.128, y0: -0.89, y1: -0.83 },
+    ]), WHITE);
+    lb.add(rbox(0.042, 0.13, 0.14, 0.01), DARK, { p: [0, -0.76, 0.08], r: [0.35, 0, 0], flat: true });
+    lb.add(rbox(0.15, 0.025, 0.06, 0.008), DARK, { p: [0, -0.875, 0.205], flat: true });
+    g.add(lb.build(mat, 0.011));
+    return g;
+  };
+  const legL = leg(1);
+  const legR = leg(-1);
+
+  elbL.rotation.x = -0.55;
+  elbR.rotation.x = -0.45;
+  return {
+    group, mat,
+    animate(a) {
+      const k = 1 - Math.exp(-a.dt * 12);
+      const run = Math.min(1, a.move);
+      const wind = Math.sin(a.time * 5.2) * (0.14 + run * 0.36);
+      tailPivot.rotation.x = 0.15 + run * 0.52 + Math.abs(wind) * 0.25;
+      tailPivot.rotation.y = Math.sin(a.time * 4.1) * (0.12 + run * 0.28);
+      if (run > 0.14) {
+        const w = Math.sin(a.time * 11.5) * run;
+        hips.position.y = 0.9 + Math.abs(Math.cos(a.time * 11.5)) * 0.065 * run;
+        damp(torso, 0.15 + run * 0.22, w * 0.14, 0, k);
+        damp(head, -0.1, -w * 0.08, 0, k);
+        damp(armL, -0.4 + w * 0.95, 0, 0.2, k);
+        damp(armR, -0.4 - w * 0.95, 0, -0.2, k);
+        damp(elbL, -1.1, 0, 0, k);
+        damp(elbR, -1.1, 0, 0, k);
+        damp(legL, -w * 0.95, 0, 0.05, k);
+        damp(legR, w * 0.95, 0, -0.05, k);
+      } else {
+        const b = Math.sin(a.time * 2.5);
+        hips.position.y = 0.9 + b * 0.008;
+        damp(torso, 0.02 + b * 0.014, Math.sin(a.time * 0.7) * 0.08, 0, k);
+        damp(head, a.talking ? Math.sin(a.time * 8) * 0.08 : 0, Math.sin(a.time * 0.9) * 0.16, 0, k);
+        // Confident friendly one-hand-on-hip idle pose mirroring the uploaded Lan Hikari art!
+        damp(armL, a.talking ? -0.9 + Math.sin(a.time * 5) * 0.25 : 0.12, 0, 0.22, k);
+        damp(elbL, a.talking ? -0.8 : -0.35, 0, 0, k);
+        damp(armR, 0.28, 0, -0.62, k);
+        damp(elbR, -1.35, 0, 0.35, k);
+        damp(legL, -0.06, 0, 0.09, k);
+        damp(legR, 0.06, 0, -0.09, k);
+      }
+    },
+  };
 }
 
 function pike(): Character {
@@ -474,6 +766,7 @@ function corvus(): Character {
       b.add(rbox(0.02, 0.18, 0.02, 0.005), RED, { p: [0.09 * s, -0.12, 0], glow: true, flat: true });
     }
   });
+  applyRimLight(h.mat, 0xff4a5e, 0.52, 2.4);
   const root = new THREE.Group();
   h.group.scale.setScalar(1.24);
   root.add(h.group);
@@ -514,7 +807,7 @@ function corvus(): Character {
 
 function vex(): Character {
   const group = new THREE.Group();
-  const mat = toonMat();
+  const mat = toonMat({}, { color: 0xff7be8, strength: 0.55, power: 2.3 });
   const PLUM = 0x4b1f8f;
   const DEEP = 0x240c52;
   const GOLD = 0xffc84a;
@@ -649,6 +942,7 @@ export function makeCharacter(kind: CharacterKind, variant = 0): Character {
     case 'kira': return kira();
     case 'pike': return pike();
     case 'gus': return gus();
+    case 'lan': return lan();
     default: return citizen(variant);
   }
 }

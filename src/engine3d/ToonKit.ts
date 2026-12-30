@@ -11,21 +11,70 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 let gradientTex: THREE.DataTexture | null = null;
 export function toonGradient(): THREE.DataTexture {
   if (!gradientTex) {
-    // Sampled at dot(N,L)*0.5+0.5 — hard steps give the flat anime light / mid / shadow bands.
-    const ramp = [70, 70, 70, 70, 82, 165, 255, 255, 255, 255];
+    // AAA 5-band anime ramp (deep shadow -> bounce fill -> midtone -> crisp key -> soft highlight)
+    // Gives much richer sculptural depth than harsh 2-band cel while keeping sharp anime character readability.
+    const ramp = [62, 68, 76, 98, 128, 176, 198, 224, 248, 255, 255, 255];
     gradientTex = new THREE.DataTexture(new Uint8Array(ramp), ramp.length, 1, THREE.RedFormat);
-    gradientTex.minFilter = THREE.NearestFilter;
-    gradientTex.magFilter = THREE.NearestFilter;
+    gradientTex.minFilter = THREE.LinearFilter;
+    gradientTex.magFilter = THREE.LinearFilter;
     gradientTex.needsUpdate = true;
   }
   return gradientTex;
 }
 
-export function toonMat(opts: Partial<THREE.MeshToonMaterialParameters> = {}): THREE.MeshToonMaterial {
-  return new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), ...opts });
+/** Checking each shader makes the browser wait for it to finish compiling, so only do that with ?debug in the address. */
+export function tuneRenderer(r: THREE.WebGLRenderer): THREE.WebGLRenderer {
+  r.debug.checkShaderErrors = new URLSearchParams(window.location.search).has('debug');
+  return r;
 }
 
-export const INK = 0x080c24;
+/** Injects a sleek anime Fresnel rim-light + subtle top-hemisphere sheen into any MeshToonMaterial. */
+export function applyRimLight(mat: THREE.MeshToonMaterial, colorHex = 0x99dcff, strength = 0.42, power = 3.0): THREE.MeshToonMaterial {
+  const rimCol = new THREE.Color(colorHex);
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimCol = { value: rimCol };
+    shader.uniforms.uRimStr = { value: strength };
+    shader.uniforms.uRimPow = { value: power };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uRimCol;
+        uniform float uRimStr;
+        uniform float uRimPow;`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `
+        vec3 rimN = normalize(normal);
+        vec3 rimV = normalize(vViewPosition);
+        float fresnel = pow(clamp(1.0 - max(dot(rimN, rimV), 0.0), 0.0, 1.0), uRimPow);
+        float topBias = clamp(rimN.y * 0.5 + 0.65, 0.25, 1.0);
+        outgoingLight += uRimCol * fresnel * topBias * uRimStr;
+        #include <opaque_fragment>`
+      );
+  };
+  mat.customProgramCacheKey = () => `rim_${colorHex}_${strength}_${power}`;
+  return mat;
+}
+
+export function toonMat(opts: Partial<THREE.MeshToonMaterialParameters> = {}, rim?: { color?: number; strength?: number; power?: number }): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), ...opts });
+  if (rim !== undefined) applyRimLight(m, rim.color ?? 0x99dcff, rim.strength ?? 0.36, rim.power ?? 2.9);
+  else applyRimLight(m, 0xa8d8ff, 0.24, 3.2);
+  return m;
+}
+
+export function heroArmorMat(rimColor = 0x7fd8ff, rimStrength = 0.48): THREE.MeshToonMaterial {
+  return applyRimLight(
+    new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() }),
+    rimColor,
+    rimStrength,
+    2.6
+  );
+}
+
+export const INK = 0x070b1f;
 const inkMat = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
 const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
