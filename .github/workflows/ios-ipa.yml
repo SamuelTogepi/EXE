@@ -1,5 +1,6 @@
 # Builds an UNSIGNED .ipa for sideloading (AltStore, Sideloadly, etc.). Run it by hand from the Actions tab.
 # Needs iOS / iPadOS 16.4+: WebGL2 for the 3D engine, a recent Safari for the interface.
+# All build logic lives in scripts/build-ipa.sh (same script used for local builds).
 name: Build unsigned iOS IPA
 
 on:
@@ -13,39 +14,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-      - run: npm run build
 
-      - name: Wrap the web build in a native iOS app (Capacitor)
-        run: |
-          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
-          npx cap init "EXE Veilbreaker" com.samueltogepi.exeveilbreaker --web-dir=dist
-          npx cap add ios
-
-      - name: Landscape, full screen
-        run: |
-          PLIST=ios/App/App/Info.plist
-          for KEY in UISupportedInterfaceOrientations "UISupportedInterfaceOrientations~ipad"; do
-            /usr/libexec/PlistBuddy -c "Delete :$KEY" "$PLIST" || true
-            /usr/libexec/PlistBuddy -c "Add :$KEY array" "$PLIST"
-            /usr/libexec/PlistBuddy -c "Add :$KEY:0 string UIInterfaceOrientationLandscapeLeft" "$PLIST"
-            /usr/libexec/PlistBuddy -c "Add :$KEY:1 string UIInterfaceOrientationLandscapeRight" "$PLIST"
-          done
-          /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST" || true
-
-      - name: Build without code signing
-        run: |
-          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
-            -sdk iphoneos -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO IPHONEOS_DEPLOYMENT_TARGET=16.4 build
-
-      - name: Package the .ipa
-        run: |
-          mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
-          zip -qr EXE-Veilbreaker-v0.0.2-unsigned.ipa Payload
+      - name: Build unsigned IPA
+        run: scripts/build-ipa.sh
+        env:
+          CAP_MAJOR: "8"
+          OUT_IPA: EXE-Veilbreaker-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: EXE-Veilbreaker-v0.0.2
-          path: EXE-Veilbreaker-v0.0.2-unsigned.ipa
+          name: EXE-Veilbreaker-unsigned
+          path: EXE-Veilbreaker-unsigned.ipa
+          if-no-files-found: error
