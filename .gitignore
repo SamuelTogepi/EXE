@@ -18,3 +18,10 @@ Thumbs.db
 
 dist-ipad
 dist-mac
+
+# Legacy IPA builder output
+ios/
+build-legacy/
+output/
+*.ipa
+Payload/
