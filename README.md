@@ -81,6 +81,17 @@ The script also has a GitHub Actions version: **Build legacy unsigned iOS IPA**.
 macOS runner; the 11.0 build needs a self-hosted Mac with Xcode 14.x because newer Xcode versions no longer accept an
 iOS 11 deployment target.
 
+If several Xcode versions are installed in `/Applications`, the script automatically selects the newest compatible
+one. You can also choose one explicitly:
+
+```bash
+XCODE_PATH=/Applications/Xcode_16.4.app LEGACY_IOS_TARGET=12.0 scripts/build-legacy-ipa.sh
+XCODE_PATH=/Applications/Xcode_14.3.1.app LEGACY_IOS_TARGET=11.0 scripts/build-legacy-ipa.sh
+```
+
+Recent Xcode releases only accept much newer deployment targets, so an iOS 12 build requires Xcode 16 or older and an
+iOS 11 build requires Xcode 14.x.
+
 This lowers the **native shell's** minimum version and builds the web code for Safari 11/12, but it does not add a
 WebGL1 engine. The current game needs WebGL2, which is available by default from iPadOS 15. So use an updated
 iPad (6th generation) on iPadOS 15/16 or an updated iPad mini 4 on iPadOS 15 for the playable build. A device still on

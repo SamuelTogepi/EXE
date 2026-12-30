@@ -17,6 +17,9 @@
 #   APP_ID              Bundle identifier (default: com.samueltogepi.exeveilbreaker)
 #   OUTPUT_IPA          .ipa path (default: output/EXE-Veilbreaker-legacy-iOS<TARGET>-unsigned.ipa)
 #   WEB_BUILD_TARGET    Vite target override (defaults to safari11/safari12)
+#   XCODE_PATH          Path to a specific Xcode .app (or its
+#                       Contents/Developer directory). If unset, the script
+#                       auto-selects a compatible /Applications/Xcode*.app.
 #   SKIP_NPM_CI=1       Reuse the existing node_modules directory
 #   SKIP_WEB_BUILD=1    Reuse an existing dist-ipad build
 #   KEEP_NATIVE_PROJECT=1
@@ -88,11 +91,36 @@ cleanup_generated_project() {
   fi
 }
 
+xcode_major_is_compatible() {
+  local major="$1"
+
+  case "$major" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+
+  if [[ "$LEGACY_IOS_TARGET" == "11.0" ]]; then
+    [[ "$major" -ge 11 && "$major" -le 14 ]]
+  else
+    [[ "$major" -ge 12 && "$major" -le 16 ]]
+  fi
+}
+
+xcode_version_for_developer_dir() {
+  local developer_dir="$1"
+  local version_output=""
+
+  if [[ -x "$developer_dir/usr/bin/xcodebuild" ]]; then
+    version_output="$(DEVELOPER_DIR="$developer_dir" "$developer_dir/usr/bin/xcodebuild" -version 2>/dev/null || true)"
+  fi
+
+  printf '%s\n' "$version_output" | awk '/^Xcode / { print $2; exit }'
+}
+
 if [[ "$(uname -s)" != "Darwin" ]]; then
   fail "This script must run on macOS because Xcode is required to build an IPA."
 fi
 
-for command_name in npm npx xcodebuild xcrun pod zip perl find; do
+for command_name in npm npx pod zip perl find; do
   require_command "$command_name"
 done
 
@@ -100,19 +128,97 @@ if [[ ! -x /usr/libexec/PlistBuddy ]]; then
   fail "/usr/libexec/PlistBuddy is required but was not found."
 fi
 
-XCODE_VERSION_OUTPUT="$(xcodebuild -version)"
+SELECTED_XCODE_APP=""
+EXPLICIT_XCODE_SELECTION=0
+
+if [[ -n "${XCODE_PATH:-}" ]]; then
+  EXPLICIT_XCODE_SELECTION=1
+  case "$XCODE_PATH" in
+    */Contents/Developer)
+      SELECTED_DEVELOPER_DIR="$XCODE_PATH"
+      SELECTED_XCODE_APP="${XCODE_PATH%/Contents/Developer}"
+      ;;
+    *.app)
+      SELECTED_DEVELOPER_DIR="$XCODE_PATH/Contents/Developer"
+      SELECTED_XCODE_APP="$XCODE_PATH"
+      ;;
+    *)
+      fail "XCODE_PATH must point to an Xcode .app bundle or its Contents/Developer directory: $XCODE_PATH"
+      ;;
+  esac
+  export DEVELOPER_DIR="$SELECTED_DEVELOPER_DIR"
+elif [[ -n "${DEVELOPER_DIR:-}" ]]; then
+  EXPLICIT_XCODE_SELECTION=1
+  SELECTED_DEVELOPER_DIR="$DEVELOPER_DIR"
+else
+  require_command xcodebuild
+  require_command xcode-select
+  SELECTED_DEVELOPER_DIR="$(xcode-select -p 2>/dev/null || true)"
+fi
+
+case "$SELECTED_DEVELOPER_DIR" in
+  */Contents/Developer)
+    if [[ -z "$SELECTED_XCODE_APP" ]]; then
+      SELECTED_XCODE_APP="${SELECTED_DEVELOPER_DIR%/Contents/Developer}"
+    fi
+    ;;
+esac
+
+require_command xcodebuild
+require_command xcrun
+
+XCODE_VERSION_OUTPUT="$(xcodebuild -version 2>/dev/null || true)"
 XCODE_VERSION="$(printf '%s\n' "$XCODE_VERSION_OUTPUT" | awk '/^Xcode / { print $2; exit }')"
 XCODE_MAJOR="${XCODE_VERSION%%.*}"
-if [[ -z "$XCODE_MAJOR" ]]; then
-  fail "Could not determine the Xcode version from: $XCODE_VERSION_OUTPUT"
+
+if [[ "$LEGACY_IOS_TARGET" == "11.0" ]]; then
+  REQUIRED_XCODE_HINT="Xcode 14.x (14.3.1 recommended), for example XCODE_PATH=/Applications/Xcode_14.3.1.app"
+else
+  REQUIRED_XCODE_HINT="Xcode 12 through 16 (16.4 recommended), for example XCODE_PATH=/Applications/Xcode_16.4.app"
 fi
 
-if [[ "$LEGACY_IOS_TARGET" == "11.0" && "$XCODE_MAJOR" -gt 14 ]]; then
-  fail "Building for iOS 11.0 requires Xcode 14.x or older; found Xcode $XCODE_VERSION. Xcode 15+ no longer accepts an iOS 11 deployment target."
-fi
+if ! xcode_major_is_compatible "$XCODE_MAJOR"; then
+  if [[ "$EXPLICIT_XCODE_SELECTION" -eq 1 ]]; then
+    fail "Selected Xcode ${XCODE_VERSION:-unknown} ($SELECTED_DEVELOPER_DIR) cannot build an iOS $LEGACY_IOS_TARGET deployment target. Install/select $REQUIRED_XCODE_HINT."
+  fi
 
-if [[ "$LEGACY_IOS_TARGET" == "12.0" && "$XCODE_MAJOR" -lt 12 ]]; then
-  fail "Building for iOS 12.0 requires Xcode 12 or newer; found Xcode $XCODE_VERSION."
+  # The default Xcode may be too new (for example, Xcode 26/27 only allows
+  # iOS 15+). Look for a compatible Xcode installed side-by-side in
+  # /Applications and prefer the newest compatible major version.
+  BEST_XCODE_MAJOR=0
+  BEST_XCODE_APP=""
+  BEST_DEVELOPER_DIR=""
+
+  for candidate_app in /Applications/Xcode*.app; do
+    [[ -d "$candidate_app" ]] || continue
+    candidate_developer_dir="$candidate_app/Contents/Developer"
+    candidate_version="$(xcode_version_for_developer_dir "$candidate_developer_dir")"
+    candidate_major="${candidate_version%%.*}"
+
+    xcode_major_is_compatible "$candidate_major" || continue
+
+    if [[ "$candidate_major" -gt "$BEST_XCODE_MAJOR" ]]; then
+      BEST_XCODE_MAJOR="$candidate_major"
+      BEST_XCODE_APP="$candidate_app"
+      BEST_DEVELOPER_DIR="$candidate_developer_dir"
+    fi
+  done
+
+  if [[ -z "$BEST_DEVELOPER_DIR" ]]; then
+    fail "No installed Xcode can build an iOS $LEGACY_IOS_TARGET deployment target. The default Xcode is ${XCODE_VERSION:-unknown}; newer Xcode versions have raised their minimum deployment target above iOS $LEGACY_IOS_TARGET. Install $REQUIRED_XCODE_HINT alongside the current Xcode, then rerun this script (a compatible /Applications/Xcode*.app will be selected automatically)."
+  fi
+
+  SELECTED_XCODE_APP="$BEST_XCODE_APP"
+  SELECTED_DEVELOPER_DIR="$BEST_DEVELOPER_DIR"
+  export DEVELOPER_DIR="$SELECTED_DEVELOPER_DIR"
+
+  XCODE_VERSION_OUTPUT="$(xcodebuild -version 2>/dev/null || true)"
+  XCODE_VERSION="$(printf '%s\n' "$XCODE_VERSION_OUTPUT" | awk '/^Xcode / { print $2; exit }')"
+  XCODE_MAJOR="${XCODE_VERSION%%.*}"
+
+  if ! xcode_major_is_compatible "$XCODE_MAJOR"; then
+    fail "Auto-selected Xcode ${XCODE_VERSION:-unknown} ($SELECTED_DEVELOPER_DIR) still cannot build an iOS $LEGACY_IOS_TARGET deployment target. Select $REQUIRED_XCODE_HINT explicitly with XCODE_PATH=... ."
+  fi
 fi
 
 log "Legacy IPA settings"
@@ -121,6 +227,8 @@ cat <<EOF
   Capacitor version: $CAPACITOR_VERSION
   Vite web target:   $WEB_BUILD_TARGET
   Xcode version:     $XCODE_VERSION
+  Xcode app:         ${SELECTED_XCODE_APP:-$SELECTED_DEVELOPER_DIR}
+  DEVELOPER_DIR:     $SELECTED_DEVELOPER_DIR
   Output:            $OUTPUT_IPA
 EOF
 
